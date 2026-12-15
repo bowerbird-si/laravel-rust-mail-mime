@@ -1,6 +1,6 @@
 tagline = "Rust port of zbateson/mail-mime-parser: streaming MIME email parser and message editor for Laravel for Rust."
 lead = "Parses RFC 5322 headers, RFC 2047 encoded words, RFC 2231 parameters, multipart MIME trees, UUEncoded parts, transfer encodings, and character sets with bounded resource limits, sanitised filenames, and Laravel request and storage integration. Verified against 88 PHP-generated fixtures."
-install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-mail-mime laravel-rust-mail-mime"
+install = "cargo add laravel-rust-mail-mime"
 
 [[feature]]
 title = "RFC 5322, 2047, and 2231 headers"

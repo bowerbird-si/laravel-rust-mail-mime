@@ -12,13 +12,13 @@ Install `laravel-rust-mail-mime`, parse a multipart MIME message, and wire `Mail
 Add the Laravel adapter to your application:
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-mail-mime laravel-rust-mail-mime
+cargo add laravel-rust-mail-mime
 ```
 
 Or add the framework-free core crate directly in a CLI or worker:
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-mail-mime laravel-rust-mail-mime-core
+cargo add laravel-rust-mail-mime-core
 ```
 
 ## Parse and edit a message
