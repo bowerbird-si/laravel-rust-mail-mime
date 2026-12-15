@@ -1,13 +1,14 @@
 {
-    "name": "bowerbird-si/laravel-rust-mail-mime-conformance",
-    "description": "The PHP oracle for laravel-rust-mail-mime's conformance fixtures.",
-    "type": "project",
-    "license": "MIT",
-    "require": {
-        "php": "^8.4",
-        "zbateson/mail-mime-parser": "4.0.9"
-    },
-    "config": {
-        "sort-packages": true
-    }
+  "name": "bowerbird-si/laravel-rust-mail-mime-conformance",
+  "description": "Pinned PHP oracle for laravel-rust-mail-mime parity fixtures.",
+  "type": "project",
+  "private": true,
+  "require": {
+    "php": "^8.4 || ^8.5",
+    "zbateson/mail-mime-parser": "4.0.9"
+  },
+  "config": {
+    "sort-packages": true,
+    "allow-plugins": false
+  }
 }

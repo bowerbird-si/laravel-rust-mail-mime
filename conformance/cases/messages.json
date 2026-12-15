@@ -1,0 +1,178 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "msg-single-plain-default",
+      "ability": "mime.single_part",
+      "raw": "From: Alice Example <alice@example.com>\r\nTo: Bob Example <bob@example.test>\r\nSubject: Plain greeting\r\nDate: Tue, 15 Dec 2026 10:00:00 +0000\r\nMessage-ID: <plain-1@example.com>\r\n\r\nHello Bob,\r\nThis is a plain text message.\r\n"
+    },
+    {
+      "id": "msg-single-html-utf8",
+      "ability": "mime.single_part",
+      "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: HTML notice\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>Hello <strong>Bob</strong>!</p>\r\n"
+    },
+    {
+      "id": "msg-folded-and-multi-headers",
+      "ability": "header.multi_and_raw",
+      "raw": "Received: from mta1.example.com ([192.0.2.1]) by mta2.example.test; Tue, 15 Dec 2026 09:00:00 +0000\r\nReceived: from mta0.example.com ([192.0.2.2]) by mta1.example.com; Tue, 15 Dec 2026 08:59:00 +0000\r\nSubject: A very long subject line\r\n that folds across\r\n\tthree lines\r\nX-Tag: alpha\r\nX-Tag: beta\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nBody text.\r\n"
+    },
+    {
+      "id": "msg-multipart-mixed-attachment",
+      "ability": "mime.multipart_mixed",
+      "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: Monthly report\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"mix-001\"\r\n\r\nThis is the MIME preamble.\r\n--mix-001\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPlease see the attached CSV.\r\n--mix-001\r\nContent-Type: text/csv; name=\"report.csv\"\r\nContent-Disposition: attachment; filename=\"report.csv\"\r\nContent-Transfer-Encoding: base64\r\n\r\naWQsbmFtZQoxLGFscGhhCjIsYmV0YQo=\r\n--mix-001--\r\nThis is the epilogue.\r\n"
+    },
+    {
+      "id": "msg-multipart-missing-closing-boundary",
+      "ability": "mime.multipart_mixed",
+      "raw": "From: alice@example.com\r\nSubject: Truncated closing boundary\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"trunc-01\"\r\n\r\n--trunc-01\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nFirst part content\r\n--trunc-01\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Disposition: attachment; filename=\"note.txt\"\r\n\r\nAttached note without final delimiter"
+    },
+    {
+      "id": "msg-multipart-alternative",
+      "ability": "mime.multipart_alternative",
+      "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: Newsletter\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"alt-001\"\r\n\r\n--alt-001\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPlain version of the newsletter.\r\n--alt-001\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<html><body><p>HTML version of the newsletter.</p></body></html>\r\n--alt-001--\r\n"
+    },
+    {
+      "id": "msg-multipart-nested-related-cid",
+      "ability": "mime.multipart_related",
+      "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: Inline image email\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"outer-1\"\r\n\r\n--outer-1\r\nContent-Type: multipart/alternative; boundary=\"alt-2\"\r\n\r\n--alt-2\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nFallback text\r\n--alt-2\r\nContent-Type: multipart/related; boundary=\"rel-3\"\r\n\r\n--rel-3\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<img src=\"cid:logo-1@example.test\">\r\n--rel-3\r\nContent-Type: image/png; name=\"logo.png\"\r\nContent-ID: <logo-1@example.test>\r\nContent-Disposition: inline; filename=\"logo.png\"\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--rel-3--\r\n--alt-2--\r\n--outer-1\r\nContent-Type: application/pdf; name=\"doc.pdf\"\r\nContent-Disposition: attachment; filename=\"doc.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK\r\n--outer-1--\r\n",
+      "lookup_cid": "logo-1@example.test"
+    },
+    {
+      "id": "msg-multipart-signed",
+      "ability": "mime.multipart_signed",
+      "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: Signed message\r\nMIME-Version: 1.0\r\nContent-Type: multipart/signed; protocol=\"application/pgp-signature\"; micalg=pgp-sha256; boundary=\"sig-01\"\r\n\r\n--sig-01\r\nContent-Type: text/plain; charset=UTF-8\n\nSigned body line 1\nSigned body line 2\n--sig-01\r\nContent-Type: application/pgp-signature; name=\"signature.asc\"\r\nContent-Disposition: attachment; filename=\"signature.asc\"\r\n\r\n-----BEGIN PGP SIGNATURE-----\r\nSYNTHETIC-SIG-DATA\r\n-----END PGP SIGNATURE-----\r\n--sig-01--\r\n"
+    },
+    {
+      "id": "msg-attached-multipart-exclusion",
+      "ability": "message.attachments",
+      "raw": "From: alice@example.com\r\nSubject: Attached multipart\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"root-b\"\r\n\r\n--root-b\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nMain body.\r\n--root-b\r\nContent-Type: multipart/mixed; boundary=\"inner-b\"\r\nContent-Disposition: attachment; filename=\"bundle.eml\"\r\n\r\n--inner-b\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nInner text should not be separate inline text or attachment.\r\n--inner-b--\r\n--root-b--\r\n"
+    },
+    {
+      "id": "msg-non-mime-uuencoded",
+      "ability": "mime.uuencoded",
+      "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: Legacy uuencode\r\n\r\nHere is a legacy file.\r\nbegin 644 hello.txt\r\n,:&5L;&\\@=V]R;&0*\r\n`\r\nend\r\nbegin 600 second.bin\r\n#04)#\r\n`\r\nend\r\n"
+    },
+    {
+      "id": "msg-encoding-base64-whitespace-unpadded",
+      "ability": "encoding.base64",
+      "raw": "From: alice@example.com\r\nSubject: Base64 test\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\nSGVs\r\nbG8g\r\nV29y\r\nbGQh\r\n"
+    },
+    {
+      "id": "msg-encoding-quoted-printable",
+      "ability": "encoding.quoted_printable",
+      "raw": "From: alice@example.com\r\nSubject: QP test\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nCaf=C3=A9 =\r\nmenu: 100=25 fresh =3D delicious!\r\nSecond line.\r\n"
+    },
+    {
+      "id": "msg-encoding-8bit-and-binary",
+      "ability": "encoding.7bit_8bit_binary",
+      "raw": "From: alice@example.com\r\nSubject: 8bit test\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"enc-b\"\r\n\r\n--enc-b\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\nCafé 8-bit text\r\n--enc-b\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: binary\r\nContent-Disposition: attachment; filename=\"raw.bin\"\r\n\r\nRAWDATA123\r\n--enc-b--\r\n"
+    },
+    {
+      "id": "msg-charset-iso8859-1-default-fallback",
+      "ability": "parser.fallback_charset",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NClN1YmplY3Q6IExhdGluMSBmYWxsYmFjaw0KDQpDYWbpIHLpc3Vt6Q0K",
+      "fallback_charset": "ISO-8859-1"
+    },
+    {
+      "id": "msg-charset-utf8-fallback-override",
+      "ability": "parser.fallback_charset",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NClN1YmplY3Q6IFVURjggZmFsbGJhY2sNCg0KQ2Fmw6kgcsOpc3Vtw6kNCg==",
+      "fallback_charset": "UTF-8"
+    },
+    {
+      "id": "msg-charset-windows-1252",
+      "ability": "charset.conversion",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9d2luZG93cy0xMjUyDQoNClByaWNlOiCAMTAwIJcgk3NtYXJ0lA=="
+    },
+    {
+      "id": "msg-charset-shift-jis",
+      "ability": "charset.conversion",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9U2hpZnRfSklTDQoNCoKxgvGCyYK/gs2QoopF"
+    },
+    {
+      "id": "msg-charset-override-part",
+      "ability": "charset.conversion",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9SVNPLTg4NTktMQ0KDQpDYWbDqSByw6lzdW3DqQ==",
+      "charset_override": "UTF-8"
+    },
+    {
+      "id": "msg-part-filters-and-traversal",
+      "ability": "part.filters",
+      "raw": "From: alice@example.com\r\nSubject: Multi-part query\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"qry-1\"\r\n\r\n--qry-1\r\nContent-Type: text/plain; charset=UTF-8\r\nX-Category: primary\r\n\r\nFirst inline text\r\n--qry-1\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Disposition: inline\r\nX-Category: secondary\r\n\r\nSecond inline text\r\n--qry-1\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Disposition: attachment; filename=\"log.txt\"\r\n\r\nAttached text file\r\n--qry-1\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>HTML body</p>\r\n--qry-1--\r\n"
+    },
+    {
+      "id": "msg-limits-max-depth",
+      "ability": "parser.limits",
+      "raw": "From: alice@example.com\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: multipart/mixed; boundary=\"b2\"\r\n\r\n--b2\r\nContent-Type: multipart/mixed; boundary=\"b3\"\r\n\r\n--b3\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nDeep leaf\r\n--b3--\r\n--b2--\r\n--b1--\r\n",
+      "limits": {
+        "maxMimePartDepth": 2
+      }
+    },
+    {
+      "id": "msg-limits-max-parts",
+      "ability": "parser.limits",
+      "raw": "From: alice@example.com\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"p1\"\r\n\r\n--p1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPart 1\r\n--p1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPart 2\r\n--p1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPart 3\r\n--p1--\r\n",
+      "limits": {
+        "maxMessagePartCount": 2
+      }
+    },
+    {
+      "id": "msg-limits-max-headers",
+      "ability": "parser.limits",
+      "raw": "H1: a\r\nH2: b\r\nH3: c\r\nH4: d\r\nH5: e\r\n\r\nBody\r\n",
+      "limits": {
+        "maxHeaderCount": 3
+      }
+    },
+    {
+      "id": "msg-error-bag-invalid-date-and-header",
+      "ability": "parser.error_bag",
+      "raw": "From: alice@example.com\r\nDate: not-a-date\r\nSubject: Error bag test\r\n\r\nBody\r\n"
+    },
+    {
+      "id": "msg-charset-iso8859-15",
+      "ability": "charset.conversion",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9SVNPLTg4NTktMTUNCg0KVG90YWw6IDUwpA=="
+    },
+    {
+      "id": "msg-charset-windows-1251",
+      "ability": "charset.conversion",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9d2luZG93cy0xMjUxDQoNCs/w6OLl8iDs6PA="
+    },
+    {
+      "id": "msg-charset-koi8-r",
+      "ability": "charset.conversion",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9S09JOC1SDQoNCvDSydfF1CDNydI="
+    },
+    {
+      "id": "msg-charset-euc-jp",
+      "ability": "charset.conversion",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9RVVDLUpQDQoNCqSzpPOky6TBpM/ApLOm"
+    },
+    {
+      "id": "msg-charset-gbk",
+      "ability": "charset.conversion",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9R0JLDQoNCsTjusPKwL3n"
+    },
+    {
+      "id": "msg-charset-big5",
+      "ability": "charset.conversion",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9QmlnNQ0KDQqnQaZupUCsyQ=="
+    },
+    {
+      "id": "msg-charset-utf16be",
+      "ability": "charset.conversion",
+      "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9VVRGLTE2QkUNCkNvbnRlbnQtVHJhbnNmZXItRW5jb2Rpbmc6IGJhc2U2NA0KDQpBRU1BWVFCbUFPaz0="
+    },
+    {
+      "id": "msg-filename-from-content-type-name",
+      "ability": "part.metadata",
+      "raw": "From: alice@example.com\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"fn-1\"\r\n\r\n--fn-1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nBody\r\n--fn-1\r\nContent-Type: application/octet-stream; name=\"archive.tar.gz\"\r\nContent-Transfer-Encoding: base64\r\n\r\nYWJjZA==\r\n--fn-1--\r\n"
+    },
+    {
+      "id": "msg-empty-body-headers-only",
+      "ability": "mime.single_part",
+      "raw": "From: alice@example.com\r\nSubject: No body\r\n\r\n"
+    }
+  ]
+}

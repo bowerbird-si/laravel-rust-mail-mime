@@ -1,0 +1,289 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "header-norm-case-and-hyphens",
+      "ability": "header.name_normalization",
+      "op": "normalize_name",
+      "inputs": [
+        "Content-Type",
+        "content-type",
+        "ContentType",
+        "X-Custom_Header.1",
+        "MIME-Version",
+        "Message-ID"
+      ]
+    },
+    {
+      "id": "header-generic-basic",
+      "ability": "header.generic",
+      "name": "X-Custom-Note",
+      "value": "Hello world (a comment) still here"
+    },
+    {
+      "id": "header-generic-empty",
+      "ability": "header.generic",
+      "name": "X-Empty",
+      "value": ""
+    },
+    {
+      "id": "header-generic-comments-nested",
+      "ability": "header.generic",
+      "name": "Comments",
+      "value": "outer (first (nested) comment) tail"
+    },
+    {
+      "id": "header-generic-quoted-string",
+      "ability": "header.generic",
+      "name": "X-Quoted",
+      "value": "\"quoted (not a comment) \\\"escaped\\\"\" plain"
+    },
+    {
+      "id": "header-encoded-word-utf8-q",
+      "ability": "header.encoded_words",
+      "name": "X-Title",
+      "value": "=?UTF-8?Q?Caf=C3=A9_au_lait?="
+    },
+    {
+      "id": "header-encoded-word-utf8-b",
+      "ability": "header.encoded_words",
+      "name": "X-Title",
+      "value": "=?UTF-8?B?SGVsbG8g5LiW55WM?="
+    },
+    {
+      "id": "header-encoded-word-iso8859-1",
+      "ability": "header.encoded_words",
+      "name": "X-Title",
+      "value": "=?ISO-8859-1?Q?Gr=FC=DFe_aus_Z=FCrich?="
+    },
+    {
+      "id": "header-encoded-word-adjacent-fold",
+      "ability": "header.encoded_words",
+      "name": "X-Title",
+      "value": "=?UTF-8?Q?Part_One?=   =?UTF-8?Q?_Part_Two?= literal"
+    },
+    {
+      "id": "header-encoded-word-language-tag",
+      "ability": "header.encoded_words",
+      "name": "X-Title",
+      "value": "=?UTF-8*en?Q?Hello_World?="
+    },
+    {
+      "id": "header-encoded-word-split-multibyte",
+      "ability": "header.encoded_words",
+      "name": "X-Title",
+      "value": "=?UTF-8?Q?A=C3?= =?UTF-8?Q?=A9B?="
+    },
+    {
+      "id": "header-encoded-word-malformed-literal",
+      "ability": "header.encoded_words",
+      "name": "X-Title",
+      "value": "Prefix =?UTF-8?X?notvalid?= suffix"
+    },
+    {
+      "id": "header-subject-preserves-parens-and-quotes",
+      "ability": "header.subject",
+      "name": "Subject",
+      "value": "Re: \"Order #42\" (urgent update)"
+    },
+    {
+      "id": "header-subject-encoded-words",
+      "ability": "header.subject",
+      "name": "Subject",
+      "value": "=?UTF-8?Q?Re:_Caf=C3=A9?= (menu) =?UTF-8?B?8J+Ygg==?="
+    },
+    {
+      "id": "header-address-simple",
+      "ability": "header.address",
+      "name": "From",
+      "value": "alice@example.com"
+    },
+    {
+      "id": "header-address-display-and-angle",
+      "ability": "header.address",
+      "name": "From",
+      "value": "Alice Example <alice@example.com>"
+    },
+    {
+      "id": "header-address-quoted-and-multiple",
+      "ability": "header.address",
+      "name": "To",
+      "value": "\"Placeholder, Jane\" <jane@example.com>, Bob Example <bob@example.test>"
+    },
+    {
+      "id": "header-address-encoded-display-name",
+      "ability": "header.address",
+      "name": "From",
+      "value": "=?UTF-8?Q?Ren=C3=A9_Example?= <rene@example.com>"
+    },
+    {
+      "id": "header-address-comment-as-name",
+      "ability": "header.address",
+      "name": "Reply-To",
+      "value": "support@example.test (Support Desk)"
+    },
+    {
+      "id": "header-address-has-address-check",
+      "ability": "header.address",
+      "name": "Cc",
+      "value": "Alice <alice@example.com>, Bob <BOB@EXAMPLE.TEST>",
+      "check_emails": ["alice@example.com", "bob@example.test", "missing@example.com"]
+    },
+    {
+      "id": "header-address-group-basic",
+      "ability": "header.address_group",
+      "name": "To",
+      "value": "Engineering Team: alice@example.com, Bob Example <bob@example.test>; carol@example.com"
+    },
+    {
+      "id": "header-address-group-undisclosed",
+      "ability": "header.address_group",
+      "name": "To",
+      "value": "undisclosed-recipients:;"
+    },
+    {
+      "id": "header-date-rfc5322-numeric-tz",
+      "ability": "header.date",
+      "name": "Date",
+      "value": "Tue, 15 Dec 2026 10:30:00 +0100"
+    },
+    {
+      "id": "header-date-rfc2822-obs-tz-and-comment",
+      "ability": "header.date",
+      "name": "Date",
+      "value": "Wed, 15 Jul 2026 14:22:05 -0400 (EDT)"
+    },
+    {
+      "id": "header-date-gmt-and-two-digit-year",
+      "ability": "header.date",
+      "name": "Date",
+      "value": "Mon, 01 Jan 99 00:00:00 GMT"
+    },
+    {
+      "id": "header-date-utc-no-dow",
+      "ability": "header.date",
+      "name": "Resent-Date",
+      "value": "15 Dec 2026 09:00:00 +0000"
+    },
+    {
+      "id": "header-date-invalid",
+      "ability": "header.date",
+      "name": "Date",
+      "value": "not a valid date"
+    },
+    {
+      "id": "header-id-message-id",
+      "ability": "header.id",
+      "name": "Message-ID",
+      "value": "<msg-001.abc@mail.example.com>"
+    },
+    {
+      "id": "header-id-references-multiple",
+      "ability": "header.id",
+      "name": "References",
+      "value": "<root-1@example.com> <reply-2@example.test> (comment) <reply-3@example.com>"
+    },
+    {
+      "id": "header-id-content-id",
+      "ability": "header.id",
+      "name": "Content-ID",
+      "value": "<img-logo-1@example.test>"
+    },
+    {
+      "id": "header-param-content-type",
+      "ability": "header.parameter",
+      "name": "Content-Type",
+      "value": "text/plain; charset=\"UTF-8\"; format=flowed",
+      "check_params": ["charset", "format", "missing"]
+    },
+    {
+      "id": "header-param-content-disposition",
+      "ability": "header.parameter",
+      "name": "Content-Disposition",
+      "value": "attachment; filename=\"quarterly report.pdf\"; size=1024",
+      "check_params": ["filename", "size"]
+    },
+    {
+      "id": "header-param-dkim-signature",
+      "ability": "header.parameter",
+      "name": "DKIM-Signature",
+      "value": "v=1; a=rsa-sha256; d=example.com; s=sel1; bh=abc123==",
+      "check_params": ["v", "a", "d", "s", "bh"]
+    },
+    {
+      "id": "header-param-rfc2231-continuation",
+      "ability": "header.parameter_rfc2231",
+      "name": "Content-Disposition",
+      "value": "attachment; filename*0=\"long-report-\"; filename*1=\"2026-final.pdf\"",
+      "check_params": ["filename"]
+    },
+    {
+      "id": "header-param-rfc2231-charset-percent",
+      "ability": "header.parameter_rfc2231",
+      "name": "Content-Disposition",
+      "value": "attachment; filename*=UTF-8'en'caf%C3%A9%20menu.pdf",
+      "check_params": ["filename"]
+    },
+    {
+      "id": "header-param-rfc2231-split-charset",
+      "ability": "header.parameter_rfc2231",
+      "name": "Content-Disposition",
+      "value": "attachment; filename*0*=UTF-8''r%C3%A9sum%C3%A9-; filename*1*=2026%20draft.txt",
+      "check_params": ["filename"]
+    },
+    {
+      "id": "header-param-rfc2231-latin1",
+      "ability": "header.parameter_rfc2231",
+      "name": "Content-Disposition",
+      "value": "attachment; filename*=ISO-8859-1''gr%FC%DFe.txt",
+      "check_params": ["filename"]
+    },
+    {
+      "id": "header-param-encoded-word-filename",
+      "ability": "header.parameter_rfc2231",
+      "name": "Content-Disposition",
+      "value": "attachment; filename=\"=?UTF-8?Q?caf=C3=A9.txt?=\"",
+      "check_params": ["filename"]
+    },
+    {
+      "id": "header-received-full",
+      "ability": "header.received",
+      "name": "Received",
+      "value": "from mail-out.example.com (mx1.example.com [192.0.2.10]) by mx-in.example.test (Postfix [198.51.100.20]) with ESMTPS id ABC12345 for <alice@example.test>; Tue, 15 Dec 2026 10:30:00 +0000"
+    },
+    {
+      "id": "header-received-ipv6",
+      "ability": "header.received",
+      "name": "Received",
+      "value": "from sender.example.com ([IPv6:2001:db8::1]) by receiver.example.test with SMTP id XYZ999; Tue, 15 Dec 2026 11:00:00 +0100"
+    },
+    {
+      "id": "header-received-minimal",
+      "ability": "header.received",
+      "name": "Received",
+      "value": "by local.example.test via pipe; Tue, 15 Dec 2026 12:00:00 +0000"
+    },
+    {
+      "id": "header-get-as-custom-address",
+      "ability": "header.get_as",
+      "name": "X-Original-Sender",
+      "value": "Jane Van Placeholder <jane@example.com>",
+      "as_type": "AddressHeader"
+    },
+    {
+      "id": "header-get-as-custom-date",
+      "ability": "header.get_as",
+      "name": "X-Scheduled-At",
+      "value": "Tue, 15 Dec 2026 10:30:00 +0000",
+      "as_type": "DateHeader"
+    },
+    {
+      "id": "header-get-as-custom-parameter",
+      "ability": "header.get_as",
+      "name": "X-Custom-Params",
+      "value": "enabled; mode=strict; label=\"alpha\"",
+      "as_type": "ParameterHeader",
+      "check_params": ["mode", "label"]
+    }
+  ]
+}

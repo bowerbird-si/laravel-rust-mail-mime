@@ -5,17 +5,32 @@ schema = 1
 [upstream]
 package = "zbateson/mail-mime-parser"
 version = "4.0.9"
-commit = "19fe2c11fd257856bc8042bf056eab2525fdb34e"     # the full commit SHA of that release
+commit = "19fe2c11fd257856bc8042bf056eab2525fdb34e"
 license = "BSD-2-Clause"
 url = "https://github.com/zbateson/mail-mime-parser"
 
 [environment]
 # The normative PHP environment, pinned by digest. Fixtures generated elsewhere are not committed.
-image = "dunglas/frankenphp:1.13.1-php8.4-bookworm@sha256:433c1d21d37e256069cd65fbb475cc0d2f75240e49a20584712bbe155b033814"
-php = "8.4"
+image = "dunglas/frankenphp:1.13.1-php8.5-bookworm@sha256:0e36938ef0ec00d872c1cbadecf3fdcea15e445b9d86e0f2fc8ab07ed17686de"
+php = "8.5"
 
 [environment.packages]
+"guzzlehttp/psr7" = "3.6.1"
+"laravel/serializable-closure" = "v2.2.0"
+"php-di/invoker" = "2.3.7"
+"php-di/php-di" = "7.1.1"
+"psr/container" = "2.0.2"
+"psr/http-factory" = "1.1.0"
+"psr/http-message" = "2.0"
+"psr/log" = "3.0.2"
+"symfony/deprecation-contracts" = "v3.8.1"
+"symfony/polyfill-iconv" = "v1.43.0"
+"symfony/polyfill-mbstring" = "v1.44.1"
+"symfony/polyfill-php80" = "v1.43.0"
+"symfony/polyfill-php82" = "v1.43.0"
 "zbateson/mail-mime-parser" = "4.0.9"
+"zbateson/mb-wrapper" = "3.0.1"
+"zbateson/stream-decorators" = "3.0.2"
 
 [regenerate]
 setup = "install-php-extensions @composer >/dev/null"
@@ -23,19 +38,272 @@ command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
 [fixtures]
-count = 0
+count = 88
 source = "self"
 
 [parity]
 level = "partial"
 verified = 2026-12-15
 
-# One row per upstream ability, all `planned` at first. Mark at least one row core = true.
-# A covered ability names specific tests or cases, for example:
-# tests = ["tests/limit.rs::multibyte_ellipsis", "conformance/cases/str.json#limit-multibyte"]
-# See the php-parity skill.
+# ---------------------------------------------------------------------------
+# Entry point, budgets, errors
+# ---------------------------------------------------------------------------
+
 [[ability]]
-id = "example"
-upstream = "Replace with the first ability of zbateson/mail-mime-parser"
+id = "parser.parse_string"
+upstream = "MailMimeParser::parse(string, bool) and Message::from(string, bool)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "parser.parse_stream"
+upstream = "MailMimeParser::parse(resource|StreamInterface, bool)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "parser.fallback_charset"
+upstream = "MailMimeParser::setFallbackCharset() and defaultFallbackCharset"
+status = "planned"
+core = true
+
+[[ability]]
+id = "parser.limits"
+upstream = "HeaderBudget and parser resource limits (depth, parts, headers, bytes, tokens, comments)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "parser.error_bag"
+upstream = "IErrorBag::hasErrors(), getErrors(), hasAnyErrors(), getAllErrors()"
+status = "planned"
+
+[[ability]]
+id = "parser.di_plugins"
+upstream = "MailMimeParser PHP-DI container overrides and Composer plugin auto-discovery"
+status = "planned"
+
+# ---------------------------------------------------------------------------
+# RFC 5322 / 2822 / 2047 / 2231 headers
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "header.name_normalization"
+upstream = "HeaderFactory::getNormalizedHeaderName()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.generic"
+upstream = "GenericHeader (getName, getValue, getRawValue, getDecodedValue, getParts, getAllParts, getComments, __toString)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.encoded_words"
+upstream = "RFC 2047 encoded words (=?charset?B/Q?...?=, language tags, adjacent folding, malformed fallback)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.subject"
+upstream = "SubjectHeader and IMessage::getSubject()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.address"
+upstream = "AddressHeader (getAddresses, getEmail, getPersonName, hasAddress, getDecodedValue)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.address_group"
+upstream = "AddressHeader::getGroups() and AddressGroupPart"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.date"
+upstream = "DateHeader (getDateTime, getDateTimeImmutable, RFC 5322/2822 dates and obsolete zones)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.id"
+upstream = "IdHeader (getId, getIds for Message-ID, Content-ID, In-Reply-To, References)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.parameter"
+upstream = "ParameterHeader (getValue, hasParameter, getValueFor, getDecodedValue)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.parameter_rfc2231"
+upstream = "RFC 2231 parameter continuations (*0/*1) and charset/language percent-encoding (*=charset'lang'value)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.received"
+upstream = "ReceivedHeader (from/by name, hostname, address, via, with, id, for, date)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.get_as"
+upstream = "IMimePart::getHeaderAs() and HeaderFactory::newInstanceOf()"
+status = "planned"
+
+[[ability]]
+id = "header.multi_and_raw"
+upstream = "IMimePart::getHeader(), getAllHeaders(), getAllHeadersByName(), getRawHeaders(), getHeaderValue(), getHeaderParameter()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "header.mutate"
+upstream = "IMimePart::setRawHeader(), addRawHeader(), removeHeader(), removeSingleHeader()"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# MIME structure, transfer encodings, charsets
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "mime.single_part"
+upstream = "Single-part RFC 5322 and MIME messages (isMime, isMultiPart, isTextPart, hasContent, default text/plain)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "mime.multipart_mixed"
+upstream = "multipart/mixed parsing (boundaries, preambles, epilogues, missing closing delimiter, nesting)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "mime.multipart_alternative"
+upstream = "multipart/alternative parsing (plain text and HTML alternatives)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "mime.multipart_related"
+upstream = "multipart/related parsing and Content-ID resolution (getContentId, getPartByContentId)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "mime.multipart_signed"
+upstream = "multipart/signed parsing and signing helpers (getSignedMessageStream, getSignedMessageAsString, getSignaturePart, isSignaturePart, setAsMultipartSigned, setSignature)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "mime.uuencoded"
+upstream = "Non-MIME UUEncoded parts (IUUEncodedPart: filename, unix file mode, decoding)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "encoding.base64"
+upstream = "Content-Transfer-Encoding: base64 decoding and serialization"
+status = "planned"
+core = true
+
+[[ability]]
+id = "encoding.quoted_printable"
+upstream = "Content-Transfer-Encoding: quoted-printable decoding and serialization"
+status = "planned"
+core = true
+
+[[ability]]
+id = "encoding.7bit_8bit_binary"
+upstream = "Content-Transfer-Encoding: 7bit, 8bit, binary, and default pass-through"
+status = "planned"
+core = true
+
+[[ability]]
+id = "charset.conversion"
+upstream = "Charset conversion, aliases, getContent(charset), setCharsetOverride(), getBinaryContentStream()"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# Message querying and part tree
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "message.text_and_html"
+upstream = "IMessage::getTextPart/Count/Content/Stream, getHtmlPart/Count/Content/Stream, getSubject, getMessageId"
+status = "planned"
+core = true
+
+[[ability]]
+id = "message.attachments"
+upstream = "IMessage::getAttachmentPart(), getAllAttachmentParts(), getAttachmentCount()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "message.filename_sanitization"
+upstream = "IMessagePart::getFilename() filename handling"
+status = "planned"
+core = true
+
+[[ability]]
+id = "part.tree_traversal"
+upstream = "IMultiPart::getParent, getPart, getAllParts, getPartCount, getChild, getChildParts, getChildCount, getPartByMimeType, getAllPartsByMimeType, getCountOfPartsByMimeType, getPartByContentId"
+status = "planned"
+core = true
+
+[[ability]]
+id = "part.filters"
+upstream = "PartFilter::fromAttachmentFilter, fromHeaderValue, fromContentType, fromInlineContentType, fromDisposition"
+status = "planned"
+core = true
+
+[[ability]]
+id = "part.metadata"
+upstream = "IMessagePart::getContentType, getCharset, getContentDisposition, getContentTransferEncoding, getContentId, getFilename, saveContent"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# Message editing and re-serialization
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "edit.set_text_html"
+upstream = "IMessage::setTextPart() and setHtmlPart()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "edit.remove_text_html"
+upstream = "IMessage::removeTextPart(), removeAllTextParts(), removeHtmlPart(), removeAllHtmlParts()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "edit.attachments"
+upstream = "IMessage::addAttachmentPart(), addAttachmentPartFromFile(), removeAttachmentPart()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "edit.part_content_and_tree"
+upstream = "IMessagePart::setContent, attachContentStream, detachContentStream; IMultiPart::addChild, removePart, removeAllParts"
+status = "planned"
+core = true
+
+[[ability]]
+id = "edit.serialize"
+upstream = "IMessagePart::getStream(), save(), __toString() (unmodified preservation and modified re-serialization)"
 status = "planned"
 core = true

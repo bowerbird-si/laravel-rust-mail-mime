@@ -1,0 +1,3140 @@
+{
+    "schema": 1,
+    "cases": [
+        {
+            "id": "msg-single-plain-default",
+            "ability": "mime.single_part",
+            "input": {
+                "id": "msg-single-plain-default",
+                "ability": "mime.single_part",
+                "raw": "From: Alice Example <alice@example.com>\r\nTo: Bob Example <bob@example.test>\r\nSubject: Plain greeting\r\nDate: Tue, 15 Dec 2026 10:00:00 +0000\r\nMessage-ID: <plain-1@example.com>\r\n\r\nHello Bob,\r\nThis is a plain text message.\r\n"
+            },
+            "expected": {
+                "is_mime": false,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "ISO-8859-1",
+                "subject": "Plain greeting",
+                "message_id": "plain-1@example.com",
+                "raw_headers": [
+                    [
+                        "From",
+                        "Alice Example <alice@example.com>"
+                    ],
+                    [
+                        "To",
+                        "Bob Example <bob@example.test>"
+                    ],
+                    [
+                        "Subject",
+                        "Plain greeting"
+                    ],
+                    [
+                        "Date",
+                        "Tue, 15 Dec 2026 10:00:00 +0000"
+                    ],
+                    [
+                        "Message-ID",
+                        "<plain-1@example.com>"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Hello Bob,\r\nThis is a plain text message.\r\n",
+                        "charset": "ISO-8859-1",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": false,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "ISO-8859-1",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Hello Bob,\r\nThis is a plain text message.\r\n",
+                        "binary_base64": "SGVsbG8gQm9iLA0KVGhpcyBpcyBhIHBsYWluIHRleHQgbWVzc2FnZS4NCg==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-single-html-utf8",
+            "ability": "mime.single_part",
+            "input": {
+                "id": "msg-single-html-utf8",
+                "ability": "mime.single_part",
+                "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: HTML notice\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>Hello <strong>Bob</strong>!</p>\r\n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/html",
+                "charset": "UTF-8",
+                "subject": "HTML notice",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "To",
+                        "bob@example.test"
+                    ],
+                    [
+                        "Subject",
+                        "HTML notice"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/html; charset=UTF-8"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 0,
+                "text_parts": [],
+                "html_part_count": 1,
+                "html_parts": [
+                    {
+                        "content": "<p>Hello <strong>Bob</strong>!</p>\r\n",
+                        "charset": "UTF-8",
+                        "content_type": "text/html"
+                    }
+                ],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/html",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "<p>Hello <strong>Bob</strong>!</p>\r\n",
+                        "binary_base64": "PHA+SGVsbG8gPHN0cm9uZz5Cb2I8L3N0cm9uZz4hPC9wPg0K",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-folded-and-multi-headers",
+            "ability": "header.multi_and_raw",
+            "input": {
+                "id": "msg-folded-and-multi-headers",
+                "ability": "header.multi_and_raw",
+                "raw": "Received: from mta1.example.com ([192.0.2.1]) by mta2.example.test; Tue, 15 Dec 2026 09:00:00 +0000\r\nReceived: from mta0.example.com ([192.0.2.2]) by mta1.example.com; Tue, 15 Dec 2026 08:59:00 +0000\r\nSubject: A very long subject line\r\n that folds across\r\n\tthree lines\r\nX-Tag: alpha\r\nX-Tag: beta\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nBody text.\r\n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "UTF-8",
+                "subject": "A very long subject line that folds across\tthree lines",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "Received",
+                        "from mta1.example.com ([192.0.2.1]) by mta2.example.test; Tue, 15 Dec 2026 09:00:00 +0000"
+                    ],
+                    [
+                        "Received",
+                        "from mta0.example.com ([192.0.2.2]) by mta1.example.com; Tue, 15 Dec 2026 08:59:00 +0000"
+                    ],
+                    [
+                        "Subject",
+                        "A very long subject line\r\n that folds across\r\n\tthree lines"
+                    ],
+                    [
+                        "X-Tag",
+                        "alpha"
+                    ],
+                    [
+                        "X-Tag",
+                        "beta"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=utf-8"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Body text.\r\n",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Body text.\r\n",
+                        "binary_base64": "Qm9keSB0ZXh0Lg0K",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-multipart-mixed-attachment",
+            "ability": "mime.multipart_mixed",
+            "input": {
+                "id": "msg-multipart-mixed-attachment",
+                "ability": "mime.multipart_mixed",
+                "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: Monthly report\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"mix-001\"\r\n\r\nThis is the MIME preamble.\r\n--mix-001\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPlease see the attached CSV.\r\n--mix-001\r\nContent-Type: text/csv; name=\"report.csv\"\r\nContent-Disposition: attachment; filename=\"report.csv\"\r\nContent-Transfer-Encoding: base64\r\n\r\naWQsbmFtZQoxLGFscGhhCjIsYmV0YQo=\r\n--mix-001--\r\nThis is the epilogue.\r\n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": true,
+                "content_type": "multipart/mixed",
+                "charset": null,
+                "subject": "Monthly report",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "To",
+                        "bob@example.test"
+                    ],
+                    [
+                        "Subject",
+                        "Monthly report"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "multipart/mixed; boundary=\"mix-001\""
+                    ]
+                ],
+                "part_count": 3,
+                "child_count": 2,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Please see the attached CSV.",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 1,
+                "attachments": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/csv",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "base64",
+                        "content_id": null,
+                        "filename": "report.csv",
+                        "content_utf8": null,
+                        "binary_base64": "aWQsbmFtZQoxLGFscGhhCjIsYmV0YQo=",
+                        "child_count": 0
+                    }
+                ],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": "VGhpcyBpcyB0aGUgTUlNRSBwcmVhbWJsZS4=",
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Please see the attached CSV.",
+                        "binary_base64": "UGxlYXNlIHNlZSB0aGUgYXR0YWNoZWQgQ1NWLg==",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/csv",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "base64",
+                        "content_id": null,
+                        "filename": "report.csv",
+                        "content_utf8": null,
+                        "binary_base64": "aWQsbmFtZQoxLGFscGhhCjIsYmV0YQo=",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": true,
+                "error_count_validated": 0,
+                "notice_count_validated": 1
+            }
+        },
+        {
+            "id": "msg-multipart-missing-closing-boundary",
+            "ability": "mime.multipart_mixed",
+            "input": {
+                "id": "msg-multipart-missing-closing-boundary",
+                "ability": "mime.multipart_mixed",
+                "raw": "From: alice@example.com\r\nSubject: Truncated closing boundary\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"trunc-01\"\r\n\r\n--trunc-01\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nFirst part content\r\n--trunc-01\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Disposition: attachment; filename=\"note.txt\"\r\n\r\nAttached note without final delimiter"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": true,
+                "content_type": "multipart/mixed",
+                "charset": null,
+                "subject": "Truncated closing boundary",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "Subject",
+                        "Truncated closing boundary"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "multipart/mixed; boundary=\"trunc-01\""
+                    ]
+                ],
+                "part_count": 3,
+                "child_count": 2,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "First part content",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 1,
+                "attachments": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": "note.txt",
+                        "content_utf8": "Attached note without final delimiter",
+                        "binary_base64": "QXR0YWNoZWQgbm90ZSB3aXRob3V0IGZpbmFsIGRlbGltaXRlcg==",
+                        "child_count": 0
+                    }
+                ],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "First part content",
+                        "binary_base64": "Rmlyc3QgcGFydCBjb250ZW50",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": "note.txt",
+                        "content_utf8": "Attached note without final delimiter",
+                        "binary_base64": "QXR0YWNoZWQgbm90ZSB3aXRob3V0IGZpbmFsIGRlbGltaXRlcg==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": true,
+                "error_count_validated": 0,
+                "notice_count_validated": 2
+            }
+        },
+        {
+            "id": "msg-multipart-alternative",
+            "ability": "mime.multipart_alternative",
+            "input": {
+                "id": "msg-multipart-alternative",
+                "ability": "mime.multipart_alternative",
+                "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: Newsletter\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"alt-001\"\r\n\r\n--alt-001\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPlain version of the newsletter.\r\n--alt-001\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<html><body><p>HTML version of the newsletter.</p></body></html>\r\n--alt-001--\r\n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": true,
+                "content_type": "multipart/alternative",
+                "charset": null,
+                "subject": "Newsletter",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "To",
+                        "bob@example.test"
+                    ],
+                    [
+                        "Subject",
+                        "Newsletter"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "multipart/alternative; boundary=\"alt-001\""
+                    ]
+                ],
+                "part_count": 3,
+                "child_count": 2,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Plain version of the newsletter.",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 1,
+                "html_parts": [
+                    {
+                        "content": "<html><body><p>HTML version of the newsletter.</p></body></html>",
+                        "charset": "UTF-8",
+                        "content_type": "text/html"
+                    }
+                ],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/alternative",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Plain version of the newsletter.",
+                        "binary_base64": "UGxhaW4gdmVyc2lvbiBvZiB0aGUgbmV3c2xldHRlci4=",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/html",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "<html><body><p>HTML version of the newsletter.</p></body></html>",
+                        "binary_base64": "PGh0bWw+PGJvZHk+PHA+SFRNTCB2ZXJzaW9uIG9mIHRoZSBuZXdzbGV0dGVyLjwvcD48L2JvZHk+PC9odG1sPg==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": true,
+                "error_count_validated": 0,
+                "notice_count_validated": 1
+            }
+        },
+        {
+            "id": "msg-multipart-nested-related-cid",
+            "ability": "mime.multipart_related",
+            "input": {
+                "id": "msg-multipart-nested-related-cid",
+                "ability": "mime.multipart_related",
+                "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: Inline image email\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"outer-1\"\r\n\r\n--outer-1\r\nContent-Type: multipart/alternative; boundary=\"alt-2\"\r\n\r\n--alt-2\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nFallback text\r\n--alt-2\r\nContent-Type: multipart/related; boundary=\"rel-3\"\r\n\r\n--rel-3\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<img src=\"cid:logo-1@example.test\">\r\n--rel-3\r\nContent-Type: image/png; name=\"logo.png\"\r\nContent-ID: <logo-1@example.test>\r\nContent-Disposition: inline; filename=\"logo.png\"\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--rel-3--\r\n--alt-2--\r\n--outer-1\r\nContent-Type: application/pdf; name=\"doc.pdf\"\r\nContent-Disposition: attachment; filename=\"doc.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK\r\n--outer-1--\r\n",
+                "lookup_cid": "logo-1@example.test"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": true,
+                "content_type": "multipart/mixed",
+                "charset": null,
+                "subject": "Inline image email",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "To",
+                        "bob@example.test"
+                    ],
+                    [
+                        "Subject",
+                        "Inline image email"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "multipart/mixed; boundary=\"outer-1\""
+                    ]
+                ],
+                "part_count": 7,
+                "child_count": 2,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Fallback text",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 1,
+                "html_parts": [
+                    {
+                        "content": "<img src=\"cid:logo-1@example.test\">",
+                        "charset": "UTF-8",
+                        "content_type": "text/html"
+                    }
+                ],
+                "attachment_count": 2,
+                "attachments": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "image/png",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "base64",
+                        "content_id": "logo-1@example.test",
+                        "filename": "logo.png",
+                        "content_utf8": null,
+                        "binary_base64": "iVBORw0KGgo=",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "application/pdf",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "base64",
+                        "content_id": null,
+                        "filename": "doc.pdf",
+                        "content_utf8": null,
+                        "binary_base64": "JVBERi0xLjQK",
+                        "child_count": 0
+                    }
+                ],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/alternative",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Fallback text",
+                        "binary_base64": "RmFsbGJhY2sgdGV4dA==",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/related",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/html",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "<img src=\"cid:logo-1@example.test\">",
+                        "binary_base64": "PGltZyBzcmM9ImNpZDpsb2dvLTFAZXhhbXBsZS50ZXN0Ij4=",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "image/png",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "base64",
+                        "content_id": "logo-1@example.test",
+                        "filename": "logo.png",
+                        "content_utf8": null,
+                        "binary_base64": "iVBORw0KGgo=",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "application/pdf",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "base64",
+                        "content_id": null,
+                        "filename": "doc.pdf",
+                        "content_utf8": null,
+                        "binary_base64": "JVBERi0xLjQK",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": true,
+                "error_count_validated": 0,
+                "notice_count_validated": 3,
+                "lookup_cid_result": {
+                    "is_mime": true,
+                    "is_multipart": false,
+                    "is_text_part": false,
+                    "is_signature_part": false,
+                    "has_content": true,
+                    "content_type": "image/png",
+                    "charset": null,
+                    "content_disposition": "inline",
+                    "content_transfer_encoding": "base64",
+                    "content_id": "logo-1@example.test",
+                    "filename": "logo.png",
+                    "content_utf8": null,
+                    "binary_base64": "iVBORw0KGgo=",
+                    "child_count": 0
+                }
+            }
+        },
+        {
+            "id": "msg-multipart-signed",
+            "ability": "mime.multipart_signed",
+            "input": {
+                "id": "msg-multipart-signed",
+                "ability": "mime.multipart_signed",
+                "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: Signed message\r\nMIME-Version: 1.0\r\nContent-Type: multipart/signed; protocol=\"application/pgp-signature\"; micalg=pgp-sha256; boundary=\"sig-01\"\r\n\r\n--sig-01\r\nContent-Type: text/plain; charset=UTF-8\n\nSigned body line 1\nSigned body line 2\n--sig-01\r\nContent-Type: application/pgp-signature; name=\"signature.asc\"\r\nContent-Disposition: attachment; filename=\"signature.asc\"\r\n\r\n-----BEGIN PGP SIGNATURE-----\r\nSYNTHETIC-SIG-DATA\r\n-----END PGP SIGNATURE-----\r\n--sig-01--\r\n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": true,
+                "content_type": "multipart/signed",
+                "charset": null,
+                "subject": "Signed message",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "To",
+                        "bob@example.test"
+                    ],
+                    [
+                        "Subject",
+                        "Signed message"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "multipart/signed; protocol=\"application/pgp-signature\"; micalg=pgp-sha256; boundary=\"sig-01\""
+                    ]
+                ],
+                "part_count": 3,
+                "child_count": 2,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Signed body line 1\nSigned body line 2",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/signed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Signed body line 1\nSigned body line 2",
+                        "binary_base64": "U2lnbmVkIGJvZHkgbGluZSAxClNpZ25lZCBib2R5IGxpbmUgMg==",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": true,
+                        "has_content": true,
+                        "content_type": "application/pgp-signature",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": "signature.asc",
+                        "content_utf8": null,
+                        "binary_base64": "LS0tLS1CRUdJTiBQR1AgU0lHTkFUVVJFLS0tLS0NClNZTlRIRVRJQy1TSUctREFUQQ0KLS0tLS1FTkQgUEdQIFNJR05BVFVSRS0tLS0t",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": true,
+                "signature_content": "-----BEGIN PGP SIGNATURE-----\r\nSYNTHETIC-SIG-DATA\r\n-----END PGP SIGNATURE-----",
+                "signed_message_string": "Content-Type: text/plain; charset=UTF-8\r\n\r\nSigned body line 1\r\nSigned body line 2",
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": true,
+                "error_count_validated": 0,
+                "notice_count_validated": 1
+            }
+        },
+        {
+            "id": "msg-attached-multipart-exclusion",
+            "ability": "message.attachments",
+            "input": {
+                "id": "msg-attached-multipart-exclusion",
+                "ability": "message.attachments",
+                "raw": "From: alice@example.com\r\nSubject: Attached multipart\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"root-b\"\r\n\r\n--root-b\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nMain body.\r\n--root-b\r\nContent-Type: multipart/mixed; boundary=\"inner-b\"\r\nContent-Disposition: attachment; filename=\"bundle.eml\"\r\n\r\n--inner-b\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nInner text should not be separate inline text or attachment.\r\n--inner-b--\r\n--root-b--\r\n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": true,
+                "content_type": "multipart/mixed",
+                "charset": null,
+                "subject": "Attached multipart",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "Subject",
+                        "Attached multipart"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "multipart/mixed; boundary=\"root-b\""
+                    ]
+                ],
+                "part_count": 4,
+                "child_count": 2,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Main body.",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 1,
+                "attachments": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": "bundle.eml",
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 1
+                    }
+                ],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Main body.",
+                        "binary_base64": "TWFpbiBib2R5Lg==",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": "bundle.eml",
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 1
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Inner text should not be separate inline text or attachment.",
+                        "binary_base64": "SW5uZXIgdGV4dCBzaG91bGQgbm90IGJlIHNlcGFyYXRlIGlubGluZSB0ZXh0IG9yIGF0dGFjaG1lbnQu",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": true,
+                "error_count_validated": 0,
+                "notice_count_validated": 2
+            }
+        },
+        {
+            "id": "msg-non-mime-uuencoded",
+            "ability": "mime.uuencoded",
+            "input": {
+                "id": "msg-non-mime-uuencoded",
+                "ability": "mime.uuencoded",
+                "raw": "From: alice@example.com\r\nTo: bob@example.test\r\nSubject: Legacy uuencode\r\n\r\nHere is a legacy file.\r\nbegin 644 hello.txt\r\n,:&5L;&\\@=V]R;&0*\r\n`\r\nend\r\nbegin 600 second.bin\r\n#04)#\r\n`\r\nend\r\n"
+            },
+            "expected": {
+                "is_mime": false,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "ISO-8859-1",
+                "subject": "Legacy uuencode",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "To",
+                        "bob@example.test"
+                    ],
+                    [
+                        "Subject",
+                        "Legacy uuencode"
+                    ]
+                ],
+                "part_count": 3,
+                "child_count": 2,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Here is a legacy file.\r\n",
+                        "charset": "ISO-8859-1",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 2,
+                "attachments": [
+                    {
+                        "is_mime": false,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "application/octet-stream",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "x-uuencode",
+                        "content_id": null,
+                        "filename": "hello.txt",
+                        "content_utf8": null,
+                        "binary_base64": "aGVsbG8gd29ybGQK",
+                        "unix_file_mode": 644
+                    },
+                    {
+                        "is_mime": false,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "application/octet-stream",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "x-uuencode",
+                        "content_id": null,
+                        "filename": "second.bin",
+                        "content_utf8": null,
+                        "binary_base64": "QUJD",
+                        "unix_file_mode": 600
+                    }
+                ],
+                "all_parts": [
+                    {
+                        "is_mime": false,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "ISO-8859-1",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Here is a legacy file.\r\n",
+                        "binary_base64": "SGVyZSBpcyBhIGxlZ2FjeSBmaWxlLg0K",
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": false,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "application/octet-stream",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "x-uuencode",
+                        "content_id": null,
+                        "filename": "hello.txt",
+                        "content_utf8": null,
+                        "binary_base64": "aGVsbG8gd29ybGQK",
+                        "unix_file_mode": 644
+                    },
+                    {
+                        "is_mime": false,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "application/octet-stream",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "x-uuencode",
+                        "content_id": null,
+                        "filename": "second.bin",
+                        "content_utf8": null,
+                        "binary_base64": "QUJD",
+                        "unix_file_mode": 600
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-encoding-base64-whitespace-unpadded",
+            "ability": "encoding.base64",
+            "input": {
+                "id": "msg-encoding-base64-whitespace-unpadded",
+                "ability": "encoding.base64",
+                "raw": "From: alice@example.com\r\nSubject: Base64 test\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\nSGVs\r\nbG8g\r\nV29y\r\nbGQh\r\n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "UTF-8",
+                "subject": "Base64 test",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "Subject",
+                        "Base64 test"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=UTF-8"
+                    ],
+                    [
+                        "Content-Transfer-Encoding",
+                        "base64"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Hello World!",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "base64",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Hello World!",
+                        "binary_base64": "SGVsbG8gV29ybGQh",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-encoding-quoted-printable",
+            "ability": "encoding.quoted_printable",
+            "input": {
+                "id": "msg-encoding-quoted-printable",
+                "ability": "encoding.quoted_printable",
+                "raw": "From: alice@example.com\r\nSubject: QP test\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nCaf=C3=A9 =\r\nmenu: 100=25 fresh =3D delicious!\r\nSecond line.\r\n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "UTF-8",
+                "subject": "QP test",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "Subject",
+                        "QP test"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=UTF-8"
+                    ],
+                    [
+                        "Content-Transfer-Encoding",
+                        "quoted-printable"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Café menu: 100% fresh = delicious!\r\nSecond line.\r\n",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "quoted-printable",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Café menu: 100% fresh = delicious!\r\nSecond line.\r\n",
+                        "binary_base64": "Q2Fmw6kgbWVudTogMTAwJSBmcmVzaCA9IGRlbGljaW91cyENClNlY29uZCBsaW5lLg0K",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-encoding-8bit-and-binary",
+            "ability": "encoding.7bit_8bit_binary",
+            "input": {
+                "id": "msg-encoding-8bit-and-binary",
+                "ability": "encoding.7bit_8bit_binary",
+                "raw": "From: alice@example.com\r\nSubject: 8bit test\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"enc-b\"\r\n\r\n--enc-b\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\nCafé 8-bit text\r\n--enc-b\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: binary\r\nContent-Disposition: attachment; filename=\"raw.bin\"\r\n\r\nRAWDATA123\r\n--enc-b--\r\n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": true,
+                "content_type": "multipart/mixed",
+                "charset": null,
+                "subject": "8bit test",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "Subject",
+                        "8bit test"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "multipart/mixed; boundary=\"enc-b\""
+                    ]
+                ],
+                "part_count": 3,
+                "child_count": 2,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Café 8-bit text",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 1,
+                "attachments": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "application/octet-stream",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "binary",
+                        "content_id": null,
+                        "filename": "raw.bin",
+                        "content_utf8": null,
+                        "binary_base64": "UkFXREFUQTEyMw==",
+                        "child_count": 0
+                    }
+                ],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "8bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Café 8-bit text",
+                        "binary_base64": "Q2Fmw6kgOC1iaXQgdGV4dA==",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "application/octet-stream",
+                        "charset": null,
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "binary",
+                        "content_id": null,
+                        "filename": "raw.bin",
+                        "content_utf8": null,
+                        "binary_base64": "UkFXREFUQTEyMw==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": true,
+                "error_count_validated": 0,
+                "notice_count_validated": 1
+            }
+        },
+        {
+            "id": "msg-charset-iso8859-1-default-fallback",
+            "ability": "parser.fallback_charset",
+            "input": {
+                "id": "msg-charset-iso8859-1-default-fallback",
+                "ability": "parser.fallback_charset",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NClN1YmplY3Q6IExhdGluMSBmYWxsYmFjaw0KDQpDYWbpIHLpc3Vt6Q0K",
+                "fallback_charset": "ISO-8859-1"
+            },
+            "expected": {
+                "is_mime": false,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "ISO-8859-1",
+                "subject": "Latin1 fallback",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "Subject",
+                        "Latin1 fallback"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Café résumé\r\n",
+                        "charset": "ISO-8859-1",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": false,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "ISO-8859-1",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Café résumé\r\n",
+                        "binary_base64": "Q2Fm6SBy6XN1bekNCg==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-charset-utf8-fallback-override",
+            "ability": "parser.fallback_charset",
+            "input": {
+                "id": "msg-charset-utf8-fallback-override",
+                "ability": "parser.fallback_charset",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NClN1YmplY3Q6IFVURjggZmFsbGJhY2sNCg0KQ2Fmw6kgcsOpc3Vtw6kNCg==",
+                "fallback_charset": "UTF-8"
+            },
+            "expected": {
+                "is_mime": false,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "UTF-8",
+                "subject": "UTF8 fallback",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "Subject",
+                        "UTF8 fallback"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Café résumé\r\n",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": false,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Café résumé\r\n",
+                        "binary_base64": "Q2Fmw6kgcsOpc3Vtw6kNCg==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-charset-windows-1252",
+            "ability": "charset.conversion",
+            "input": {
+                "id": "msg-charset-windows-1252",
+                "ability": "charset.conversion",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9d2luZG93cy0xMjUyDQoNClByaWNlOiCAMTAwIJcgk3NtYXJ0lA=="
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "WINDOWS-1252",
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=windows-1252"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Price: €100 — “smart”",
+                        "charset": "WINDOWS-1252",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "WINDOWS-1252",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Price: €100 — “smart”",
+                        "binary_base64": "UHJpY2U6IIAxMDAglyCTc21hcnSU",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-charset-shift-jis",
+            "ability": "charset.conversion",
+            "input": {
+                "id": "msg-charset-shift-jis",
+                "ability": "charset.conversion",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9U2hpZnRfSklTDQoNCoKxgvGCyYK/gs2QoopF"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "SHIFT_JIS",
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=Shift_JIS"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "こんにちは世界",
+                        "charset": "SHIFT_JIS",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "SHIFT_JIS",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "こんにちは世界",
+                        "binary_base64": "grGC8YLJgr+CzZCiikU=",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-charset-override-part",
+            "ability": "charset.conversion",
+            "input": {
+                "id": "msg-charset-override-part",
+                "ability": "charset.conversion",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9SVNPLTg4NTktMQ0KDQpDYWbDqSByw6lzdW3DqQ==",
+                "charset_override": "UTF-8"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "ISO-8859-1",
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=ISO-8859-1"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Café résumé",
+                        "charset": "ISO-8859-1",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "ISO-8859-1",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Café résumé",
+                        "binary_base64": "Q2Fmw6kgcsOpc3Vtw6k=",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-part-filters-and-traversal",
+            "ability": "part.filters",
+            "input": {
+                "id": "msg-part-filters-and-traversal",
+                "ability": "part.filters",
+                "raw": "From: alice@example.com\r\nSubject: Multi-part query\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"qry-1\"\r\n\r\n--qry-1\r\nContent-Type: text/plain; charset=UTF-8\r\nX-Category: primary\r\n\r\nFirst inline text\r\n--qry-1\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Disposition: inline\r\nX-Category: secondary\r\n\r\nSecond inline text\r\n--qry-1\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Disposition: attachment; filename=\"log.txt\"\r\n\r\nAttached text file\r\n--qry-1\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>HTML body</p>\r\n--qry-1--\r\n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": true,
+                "content_type": "multipart/mixed",
+                "charset": null,
+                "subject": "Multi-part query",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "Subject",
+                        "Multi-part query"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "multipart/mixed; boundary=\"qry-1\""
+                    ]
+                ],
+                "part_count": 5,
+                "child_count": 4,
+                "text_part_count": 2,
+                "text_parts": [
+                    {
+                        "content": "First inline text",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    },
+                    {
+                        "content": "Second inline text",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 1,
+                "html_parts": [
+                    {
+                        "content": "<p>HTML body</p>",
+                        "charset": "UTF-8",
+                        "content_type": "text/html"
+                    }
+                ],
+                "attachment_count": 1,
+                "attachments": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": "log.txt",
+                        "content_utf8": "Attached text file",
+                        "binary_base64": "QXR0YWNoZWQgdGV4dCBmaWxl",
+                        "child_count": 0
+                    }
+                ],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 4
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "First inline text",
+                        "binary_base64": "Rmlyc3QgaW5saW5lIHRleHQ=",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Second inline text",
+                        "binary_base64": "U2Vjb25kIGlubGluZSB0ZXh0",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "attachment",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": "log.txt",
+                        "content_utf8": "Attached text file",
+                        "binary_base64": "QXR0YWNoZWQgdGV4dCBmaWxl",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/html",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "<p>HTML body</p>",
+                        "binary_base64": "PHA+SFRNTCBib2R5PC9wPg==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": true,
+                "error_count_validated": 0,
+                "notice_count_validated": 1,
+                "filter_counts": {
+                    "from_content_type_plain": 3,
+                    "from_inline_content_type_plain": 2,
+                    "from_disposition_inline": 3,
+                    "from_disposition_attachment": 1,
+                    "from_header_x_category_primary": 1,
+                    "from_attachment_filter": 1,
+                    "by_mime_type_plain": 3,
+                    "by_mime_type_html": 1
+                }
+            }
+        },
+        {
+            "id": "msg-limits-max-depth",
+            "ability": "parser.limits",
+            "input": {
+                "id": "msg-limits-max-depth",
+                "ability": "parser.limits",
+                "raw": "From: alice@example.com\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: multipart/mixed; boundary=\"b2\"\r\n\r\n--b2\r\nContent-Type: multipart/mixed; boundary=\"b3\"\r\n\r\n--b3\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nDeep leaf\r\n--b3--\r\n--b2--\r\n--b1--\r\n",
+                "limits": {
+                    "maxMimePartDepth": 2
+                }
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": true,
+                "content_type": "multipart/mixed",
+                "charset": null,
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "multipart/mixed; boundary=\"b1\""
+                    ]
+                ],
+                "part_count": 4,
+                "child_count": 3,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Deep leaf\r\n--b3--\r\n--b2--",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 3
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Deep leaf\r\n--b3--\r\n--b2--",
+                        "binary_base64": "RGVlcCBsZWFmDQotLWIzLS0NCi0tYjItLQ==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": true,
+                "has_any_errors_validated": true,
+                "has_any_notices_validated": true,
+                "error_count_validated": 2,
+                "notice_count_validated": 5
+            }
+        },
+        {
+            "id": "msg-limits-max-parts",
+            "ability": "parser.limits",
+            "input": {
+                "id": "msg-limits-max-parts",
+                "ability": "parser.limits",
+                "raw": "From: alice@example.com\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"p1\"\r\n\r\n--p1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPart 1\r\n--p1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPart 2\r\n--p1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPart 3\r\n--p1--\r\n",
+                "limits": {
+                    "maxMessagePartCount": 2
+                }
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": true,
+                "content_type": "multipart/mixed",
+                "charset": null,
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "multipart/mixed; boundary=\"p1\""
+                    ]
+                ],
+                "part_count": 3,
+                "child_count": 2,
+                "text_part_count": 2,
+                "text_parts": [
+                    {
+                        "content": "Part 1",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    },
+                    {
+                        "content": "Part 2",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Part 1",
+                        "binary_base64": "UGFydCAx",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Part 2",
+                        "binary_base64": "UGFydCAy",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": true,
+                "has_any_errors": true,
+                "has_any_errors_validated": true,
+                "has_any_notices_validated": true,
+                "error_count_validated": 1,
+                "notice_count_validated": 2
+            }
+        },
+        {
+            "id": "msg-limits-max-headers",
+            "ability": "parser.limits",
+            "input": {
+                "id": "msg-limits-max-headers",
+                "ability": "parser.limits",
+                "raw": "H1: a\r\nH2: b\r\nH3: c\r\nH4: d\r\nH5: e\r\n\r\nBody\r\n",
+                "limits": {
+                    "maxHeaderCount": 3
+                }
+            },
+            "expected": {
+                "is_mime": false,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "ISO-8859-1",
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "H1",
+                        "a"
+                    ],
+                    [
+                        "H2",
+                        "b"
+                    ],
+                    [
+                        "H3",
+                        "c"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Body\r\n",
+                        "charset": "ISO-8859-1",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": false,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "ISO-8859-1",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Body\r\n",
+                        "binary_base64": "Qm9keQ0K",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": true,
+                "has_any_errors_validated": true,
+                "has_any_notices_validated": true,
+                "error_count_validated": 1,
+                "notice_count_validated": 1
+            }
+        },
+        {
+            "id": "msg-error-bag-invalid-date-and-header",
+            "ability": "parser.error_bag",
+            "input": {
+                "id": "msg-error-bag-invalid-date-and-header",
+                "ability": "parser.error_bag",
+                "raw": "From: alice@example.com\r\nDate: not-a-date\r\nSubject: Error bag test\r\n\r\nBody\r\n"
+            },
+            "expected": {
+                "is_mime": false,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "ISO-8859-1",
+                "subject": "Error bag test",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "Date",
+                        "not-a-date"
+                    ],
+                    [
+                        "Subject",
+                        "Error bag test"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Body\r\n",
+                        "charset": "ISO-8859-1",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": false,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "ISO-8859-1",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Body\r\n",
+                        "binary_base64": "Qm9keQ0K",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-charset-iso8859-15",
+            "ability": "charset.conversion",
+            "input": {
+                "id": "msg-charset-iso8859-15",
+                "ability": "charset.conversion",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9SVNPLTg4NTktMTUNCg0KVG90YWw6IDUwpA=="
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "ISO-8859-15",
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=ISO-8859-15"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Total: 50€",
+                        "charset": "ISO-8859-15",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "ISO-8859-15",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Total: 50€",
+                        "binary_base64": "VG90YWw6IDUwpA==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-charset-windows-1251",
+            "ability": "charset.conversion",
+            "input": {
+                "id": "msg-charset-windows-1251",
+                "ability": "charset.conversion",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9d2luZG93cy0xMjUxDQoNCs/w6OLl8iDs6PA="
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "WINDOWS-1251",
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=windows-1251"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Привет мир",
+                        "charset": "WINDOWS-1251",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "WINDOWS-1251",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Привет мир",
+                        "binary_base64": "z/Do4uXyIOzo8A==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-charset-koi8-r",
+            "ability": "charset.conversion",
+            "input": {
+                "id": "msg-charset-koi8-r",
+                "ability": "charset.conversion",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9S09JOC1SDQoNCvDSydfF1CDNydI="
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "KOI8-R",
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=KOI8-R"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Привет мир",
+                        "charset": "KOI8-R",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "KOI8-R",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Привет мир",
+                        "binary_base64": "8NLJ18XUIM3J0g==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-charset-euc-jp",
+            "ability": "charset.conversion",
+            "input": {
+                "id": "msg-charset-euc-jp",
+                "ability": "charset.conversion",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9RVVDLUpQDQoNCqSzpPOky6TBpM/ApLOm"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "EUC-JP",
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=EUC-JP"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "こんにちは世界",
+                        "charset": "EUC-JP",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "EUC-JP",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "こんにちは世界",
+                        "binary_base64": "pLOk86TLpMGkz8Cks6Y=",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-charset-gbk",
+            "ability": "charset.conversion",
+            "input": {
+                "id": "msg-charset-gbk",
+                "ability": "charset.conversion",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9R0JLDQoNCsTjusPKwL3n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "GBK",
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=GBK"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "你好世界",
+                        "charset": "GBK",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "GBK",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "你好世界",
+                        "binary_base64": "xOO6w8rAvec=",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-charset-big5",
+            "ability": "charset.conversion",
+            "input": {
+                "id": "msg-charset-big5",
+                "ability": "charset.conversion",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9QmlnNQ0KDQqnQaZupUCsyQ=="
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "BIG5",
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=Big5"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "你好世界",
+                        "charset": "BIG5",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "BIG5",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "你好世界",
+                        "binary_base64": "p0GmbqVArMk=",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-charset-utf16be",
+            "ability": "charset.conversion",
+            "input": {
+                "id": "msg-charset-utf16be",
+                "ability": "charset.conversion",
+                "raw_base64": "RnJvbTogYWxpY2VAZXhhbXBsZS5jb20NCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9VVRGLTE2QkUNCkNvbnRlbnQtVHJhbnNmZXItRW5jb2Rpbmc6IGJhc2U2NA0KDQpBRU1BWVFCbUFPaz0="
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "UTF-16BE",
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "text/plain; charset=UTF-16BE"
+                    ],
+                    [
+                        "Content-Transfer-Encoding",
+                        "base64"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Café",
+                        "charset": "UTF-16BE",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-16BE",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "base64",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Café",
+                        "binary_base64": "AEMAYQBmAOk=",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        },
+        {
+            "id": "msg-filename-from-content-type-name",
+            "ability": "part.metadata",
+            "input": {
+                "id": "msg-filename-from-content-type-name",
+                "ability": "part.metadata",
+                "raw": "From: alice@example.com\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"fn-1\"\r\n\r\n--fn-1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nBody\r\n--fn-1\r\nContent-Type: application/octet-stream; name=\"archive.tar.gz\"\r\nContent-Transfer-Encoding: base64\r\n\r\nYWJjZA==\r\n--fn-1--\r\n"
+            },
+            "expected": {
+                "is_mime": true,
+                "is_multipart": true,
+                "content_type": "multipart/mixed",
+                "charset": null,
+                "subject": null,
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "MIME-Version",
+                        "1.0"
+                    ],
+                    [
+                        "Content-Type",
+                        "multipart/mixed; boundary=\"fn-1\""
+                    ]
+                ],
+                "part_count": 3,
+                "child_count": 2,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": "Body",
+                        "charset": "UTF-8",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 1,
+                "attachments": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "application/octet-stream",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "base64",
+                        "content_id": null,
+                        "filename": "archive.tar.gz",
+                        "content_utf8": null,
+                        "binary_base64": "YWJjZA==",
+                        "child_count": 0
+                    }
+                ],
+                "all_parts": [
+                    {
+                        "is_mime": true,
+                        "is_multipart": true,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "multipart/mixed",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 2
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "text/plain",
+                        "charset": "UTF-8",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": "Body",
+                        "binary_base64": "Qm9keQ==",
+                        "child_count": 0
+                    },
+                    {
+                        "is_mime": true,
+                        "is_multipart": false,
+                        "is_text_part": false,
+                        "is_signature_part": false,
+                        "has_content": true,
+                        "content_type": "application/octet-stream",
+                        "charset": null,
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "base64",
+                        "content_id": null,
+                        "filename": "archive.tar.gz",
+                        "content_utf8": null,
+                        "binary_base64": "YWJjZA==",
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": true,
+                "error_count_validated": 0,
+                "notice_count_validated": 1
+            }
+        },
+        {
+            "id": "msg-empty-body-headers-only",
+            "ability": "mime.single_part",
+            "input": {
+                "id": "msg-empty-body-headers-only",
+                "ability": "mime.single_part",
+                "raw": "From: alice@example.com\r\nSubject: No body\r\n\r\n"
+            },
+            "expected": {
+                "is_mime": false,
+                "is_multipart": false,
+                "content_type": "text/plain",
+                "charset": "ISO-8859-1",
+                "subject": "No body",
+                "message_id": null,
+                "raw_headers": [
+                    [
+                        "From",
+                        "alice@example.com"
+                    ],
+                    [
+                        "Subject",
+                        "No body"
+                    ]
+                ],
+                "part_count": 1,
+                "child_count": 0,
+                "text_part_count": 1,
+                "text_parts": [
+                    {
+                        "content": null,
+                        "charset": "ISO-8859-1",
+                        "content_type": "text/plain"
+                    }
+                ],
+                "html_part_count": 0,
+                "html_parts": [],
+                "attachment_count": 0,
+                "attachments": [],
+                "all_parts": [
+                    {
+                        "is_mime": false,
+                        "is_multipart": false,
+                        "is_text_part": true,
+                        "is_signature_part": false,
+                        "has_content": false,
+                        "content_type": "text/plain",
+                        "charset": "ISO-8859-1",
+                        "content_disposition": "inline",
+                        "content_transfer_encoding": "7bit",
+                        "content_id": null,
+                        "filename": null,
+                        "content_utf8": null,
+                        "binary_base64": null,
+                        "child_count": 0
+                    }
+                ],
+                "has_signature_part": false,
+                "signature_content": null,
+                "signed_message_string": null,
+                "has_errors": false,
+                "has_any_errors": false,
+                "has_any_errors_validated": false,
+                "has_any_notices_validated": false,
+                "error_count_validated": 0,
+                "notice_count_validated": 0
+            }
+        }
+    ]
+}

@@ -1,22 +1,16 @@
-# Conformance
+# PHP conformance fixtures
 
-PHP is the oracle. The pinned PHP project in `php/` runs every case in `cases/` through
-zbateson/mail-mime-parser and writes the results to `fixtures/`. The Rust tests compare the package's
-output with those fixtures.
+This directory holds the PHP oracle for `zbateson/mail-mime-parser` 4.0.9 (`conformance/php/`), the synthetic test cases (`conformance/cases/`), and the generated JSON fixtures (`conformance/fixtures/`).
 
-```text
-conformance/
-├── cases/       inputs, one case per call or scenario, each with a stable id
-├── php/         the Composer project that pins zbateson/mail-mime-parser 4.0.9
-├── fixtures/    PHP's output, generated and committed, with provenance
-└── generate.sh  the regeneration command named in parity.toml
-```
+## Fixture count rule
 
-Regenerate in the pinned image (`[environment] image` in `parity.toml`), then compare:
+`[fixtures].count` in `parity.toml` equals the total number of case entries across `conformance/fixtures/headers.json`, `conformance/fixtures/messages.json`, and `conformance/fixtures/editing.json` (also recorded in `conformance/fixtures/manifest.json` as `total_cases`).
+
+## Regeneration
 
 ```sh
 scripts/kit parity regenerate
-scripts/kit parity check     # fails if the committed fixtures differ from what PHP generates
+scripts/kit parity check
 ```
 
-Never edit a fixture by hand. The php-parity skill describes cases, diffs and differences from PHP.
+All inputs are synthetic (`example.com`, `example.test`, placeholder names). Non-UTF-8 test inputs are encoded as `raw_base64` so raw byte sequences stay lossless in JSON.

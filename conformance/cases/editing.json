@@ -1,0 +1,180 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "edit-unmodified-roundtrip",
+      "ability": "edit.serialize",
+      "raw": "From: Alice Example <alice@example.com>\r\nTo: Bob Example <bob@example.test>\r\nSubject: Keep exact bytes\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nExact body content\r\n",
+      "operations": [],
+      "assert_exact_roundtrip": true
+    },
+    {
+      "id": "edit-header-mutations",
+      "ability": "header.mutate",
+      "raw": "From: alice@example.com\r\nSubject: Original\r\nX-Tag: first\r\nX-Tag: second\r\nX-Remove-All: one\r\nX-Remove-All: two\r\n\r\nBody\r\n",
+      "operations": [
+        {
+          "op": "set_raw_header",
+          "name": "Subject",
+          "value": "Updated Subject",
+          "offset": 0
+        },
+        {
+          "op": "add_raw_header",
+          "name": "X-Tag",
+          "value": "third"
+        },
+        {
+          "op": "remove_single_header",
+          "name": "X-Tag",
+          "offset": 1
+        },
+        {
+          "op": "remove_header",
+          "name": "X-Remove-All"
+        }
+      ]
+    },
+    {
+      "id": "edit-set-text-and-html-from-single",
+      "ability": "edit.set_text_html",
+      "raw": "From: alice@example.com\r\nSubject: Upgrade to alternative\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nOriginal plain\r\n",
+      "operations": [
+        {
+          "op": "set_text_part",
+          "content": "Updated plain text",
+          "charset": "UTF-8"
+        },
+        {
+          "op": "set_html_part",
+          "content": "<p>Added HTML body</p>",
+          "charset": "UTF-8"
+        }
+      ]
+    },
+    {
+      "id": "edit-remove-html-collapses-alternative",
+      "ability": "edit.remove_text_html",
+      "raw": "From: alice@example.com\r\nSubject: Alternative\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"alt-1\"\r\n\r\n--alt-1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nKeep this plain text\r\n--alt-1\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>Remove this HTML</p>\r\n--alt-1--\r\n",
+      "operations": [
+        {
+          "op": "remove_all_html_parts",
+          "move_related": true
+        }
+      ]
+    },
+    {
+      "id": "edit-remove-text-part-at-index",
+      "ability": "edit.remove_text_html",
+      "raw": "From: alice@example.com\r\nSubject: Two text parts\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"m-1\"\r\n\r\n--m-1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nFirst text\r\n--m-1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nSecond text\r\n--m-1--\r\n",
+      "operations": [
+        {
+          "op": "remove_text_part",
+          "index": 0
+        }
+      ]
+    },
+    {
+      "id": "edit-add-and-remove-attachment",
+      "ability": "edit.attachments",
+      "raw": "From: alice@example.com\r\nSubject: With attachments\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nBody text\r\n",
+      "operations": [
+        {
+          "op": "add_attachment",
+          "content": "hello,world\n",
+          "mime_type": "text/csv",
+          "filename": "data.csv",
+          "disposition": "attachment",
+          "encoding": "base64"
+        },
+        {
+          "op": "add_attachment",
+          "content": "temp",
+          "mime_type": "text/plain",
+          "filename": "drop.txt",
+          "disposition": "attachment",
+          "encoding": "base64"
+        },
+        {
+          "op": "remove_attachment",
+          "index": 1
+        }
+      ]
+    },
+    {
+      "id": "edit-set-and-detach-part-content",
+      "ability": "edit.part_content_and_tree",
+      "raw": "From: alice@example.com\r\nSubject: Content edit\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nOld body\r\n",
+      "operations": [
+        {
+          "op": "set_content",
+          "content": "Brand new body content"
+        }
+      ]
+    },
+    {
+      "id": "edit-set-as-multipart-signed",
+      "ability": "mime.multipart_signed",
+      "raw": "From: alice@example.com\r\nSubject: Sign me\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nMessage to sign\r\n",
+      "operations": [
+        {
+          "op": "set_as_multipart_signed",
+          "micalg": "pgp-sha256",
+          "protocol": "application/pgp-signature"
+        },
+        {
+          "op": "set_signature",
+          "body": "SYNTHETIC-SIGNATURE-BLOCK"
+        }
+      ]
+    },
+    {
+      "id": "edit-remove-all-text-parts-keep-related",
+      "ability": "edit.remove_text_html",
+      "raw": "From: alice@example.com\r\nSubject: Alt with related\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"alt-r\"\r\n\r\n--alt-r\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPlain text\r\n--alt-r\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>HTML kept</p>\r\n--alt-r--\r\n",
+      "operations": [
+        {
+          "op": "remove_all_text_parts",
+          "move_related": true
+        }
+      ]
+    },
+    {
+      "id": "edit-add-child-and-remove-part",
+      "ability": "edit.part_content_and_tree",
+      "raw": "From: alice@example.com\r\nSubject: Tree mutation\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"tree-1\"\r\n\r\n--tree-1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nKeep me\r\n--tree-1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nRemove me\r\n--tree-1--\r\n",
+      "operations": [
+        {
+          "op": "remove_child_at",
+          "index": 1
+        },
+        {
+          "op": "add_child_text",
+          "content": "Inserted child",
+          "position": 0
+        }
+      ]
+    },
+    {
+      "id": "edit-remove-all-parts-filtered",
+      "ability": "edit.part_content_and_tree",
+      "raw": "From: alice@example.com\r\nSubject: Filtered removal\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"flt-1\"\r\n\r\n--flt-1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nPlain body\r\n--flt-1\r\nContent-Type: application/json\r\nContent-Disposition: attachment; filename=\"a.json\"\r\n\r\n{\"a\":1}\r\n--flt-1\r\nContent-Type: application/json\r\nContent-Disposition: attachment; filename=\"b.json\"\r\n\r\n{\"b\":2}\r\n--flt-1--\r\n",
+      "operations": [
+        {
+          "op": "remove_all_parts_by_mime",
+          "mime_type": "application/json"
+        }
+      ]
+    },
+    {
+      "id": "edit-detach-content",
+      "ability": "edit.part_content_and_tree",
+      "raw": "From: alice@example.com\r\nSubject: Detach body\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nBody to remove\r\n",
+      "operations": [
+        {
+          "op": "detach_content"
+        }
+      ]
+    }
+  ]
+}

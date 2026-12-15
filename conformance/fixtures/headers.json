@@ -1,0 +1,1187 @@
+{
+    "schema": 1,
+    "cases": [
+        {
+            "id": "header-norm-case-and-hyphens",
+            "ability": "header.name_normalization",
+            "input": {
+                "id": "header-norm-case-and-hyphens",
+                "ability": "header.name_normalization",
+                "op": "normalize_name",
+                "inputs": [
+                    "Content-Type",
+                    "content-type",
+                    "ContentType",
+                    "X-Custom_Header.1",
+                    "MIME-Version",
+                    "Message-ID"
+                ]
+            },
+            "expected": {
+                "normalized": {
+                    "Content-Type": "contenttype",
+                    "content-type": "contenttype",
+                    "ContentType": "contenttype",
+                    "X-Custom_Header.1": "xcustomheader1",
+                    "MIME-Version": "mimeversion",
+                    "Message-ID": "messageid"
+                }
+            }
+        },
+        {
+            "id": "header-generic-basic",
+            "ability": "header.generic",
+            "input": {
+                "id": "header-generic-basic",
+                "ability": "header.generic",
+                "name": "X-Custom-Note",
+                "value": "Hello world (a comment) still here"
+            },
+            "expected": {
+                "class": "GenericHeader",
+                "name": "X-Custom-Note",
+                "raw_value": "Hello world (a comment) still here",
+                "value": "Hello world still here",
+                "decoded_value": "Hello world still here",
+                "comments": [
+                    "a comment"
+                ],
+                "string": "X-Custom-Note: Hello world (a comment) still here",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-generic-empty",
+            "ability": "header.generic",
+            "input": {
+                "id": "header-generic-empty",
+                "ability": "header.generic",
+                "name": "X-Empty",
+                "value": ""
+            },
+            "expected": {
+                "class": "GenericHeader",
+                "name": "X-Empty",
+                "raw_value": "",
+                "value": null,
+                "decoded_value": "",
+                "comments": [],
+                "string": "X-Empty: ",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-generic-comments-nested",
+            "ability": "header.generic",
+            "input": {
+                "id": "header-generic-comments-nested",
+                "ability": "header.generic",
+                "name": "Comments",
+                "value": "outer (first (nested) comment) tail"
+            },
+            "expected": {
+                "class": "GenericHeader",
+                "name": "Comments",
+                "raw_value": "outer (first (nested) comment) tail",
+                "value": "outer tail",
+                "decoded_value": "outer tail",
+                "comments": [
+                    "first (nested) comment"
+                ],
+                "string": "Comments: outer (first (nested) comment) tail",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-generic-quoted-string",
+            "ability": "header.generic",
+            "input": {
+                "id": "header-generic-quoted-string",
+                "ability": "header.generic",
+                "name": "X-Quoted",
+                "value": "\"quoted (not a comment) \\\"escaped\\\"\" plain"
+            },
+            "expected": {
+                "class": "GenericHeader",
+                "name": "X-Quoted",
+                "raw_value": "\"quoted (not a comment) \\\"escaped\\\"\" plain",
+                "value": "quoted (not a comment) \"escaped\" plain",
+                "decoded_value": "quoted (not a comment) \"escaped\" plain",
+                "comments": [],
+                "string": "X-Quoted: \"quoted (not a comment) \\\"escaped\\\"\" plain",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-encoded-word-utf8-q",
+            "ability": "header.encoded_words",
+            "input": {
+                "id": "header-encoded-word-utf8-q",
+                "ability": "header.encoded_words",
+                "name": "X-Title",
+                "value": "=?UTF-8?Q?Caf=C3=A9_au_lait?="
+            },
+            "expected": {
+                "class": "GenericHeader",
+                "name": "X-Title",
+                "raw_value": "=?UTF-8?Q?Caf=C3=A9_au_lait?=",
+                "value": "Café au lait",
+                "decoded_value": "Café au lait",
+                "comments": [],
+                "string": "X-Title: =?UTF-8?Q?Caf=C3=A9_au_lait?=",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-encoded-word-utf8-b",
+            "ability": "header.encoded_words",
+            "input": {
+                "id": "header-encoded-word-utf8-b",
+                "ability": "header.encoded_words",
+                "name": "X-Title",
+                "value": "=?UTF-8?B?SGVsbG8g5LiW55WM?="
+            },
+            "expected": {
+                "class": "GenericHeader",
+                "name": "X-Title",
+                "raw_value": "=?UTF-8?B?SGVsbG8g5LiW55WM?=",
+                "value": "Hello 世界",
+                "decoded_value": "Hello 世界",
+                "comments": [],
+                "string": "X-Title: =?UTF-8?B?SGVsbG8g5LiW55WM?=",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-encoded-word-iso8859-1",
+            "ability": "header.encoded_words",
+            "input": {
+                "id": "header-encoded-word-iso8859-1",
+                "ability": "header.encoded_words",
+                "name": "X-Title",
+                "value": "=?ISO-8859-1?Q?Gr=FC=DFe_aus_Z=FCrich?="
+            },
+            "expected": {
+                "class": "GenericHeader",
+                "name": "X-Title",
+                "raw_value": "=?ISO-8859-1?Q?Gr=FC=DFe_aus_Z=FCrich?=",
+                "value": "Grüße aus Zürich",
+                "decoded_value": "Grüße aus Zürich",
+                "comments": [],
+                "string": "X-Title: =?ISO-8859-1?Q?Gr=FC=DFe_aus_Z=FCrich?=",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-encoded-word-adjacent-fold",
+            "ability": "header.encoded_words",
+            "input": {
+                "id": "header-encoded-word-adjacent-fold",
+                "ability": "header.encoded_words",
+                "name": "X-Title",
+                "value": "=?UTF-8?Q?Part_One?=   =?UTF-8?Q?_Part_Two?= literal"
+            },
+            "expected": {
+                "class": "GenericHeader",
+                "name": "X-Title",
+                "raw_value": "=?UTF-8?Q?Part_One?=   =?UTF-8?Q?_Part_Two?= literal",
+                "value": "Part One Part Two literal",
+                "decoded_value": "Part One Part Two literal",
+                "comments": [],
+                "string": "X-Title: =?UTF-8?Q?Part_One?=   =?UTF-8?Q?_Part_Two?= literal",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-encoded-word-language-tag",
+            "ability": "header.encoded_words",
+            "input": {
+                "id": "header-encoded-word-language-tag",
+                "ability": "header.encoded_words",
+                "name": "X-Title",
+                "value": "=?UTF-8*en?Q?Hello_World?="
+            },
+            "expected": {
+                "class": "GenericHeader",
+                "name": "X-Title",
+                "raw_value": "=?UTF-8*en?Q?Hello_World?=",
+                "value": "Hello World",
+                "decoded_value": "Hello World",
+                "comments": [],
+                "string": "X-Title: =?UTF-8*en?Q?Hello_World?=",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-encoded-word-split-multibyte",
+            "ability": "header.encoded_words",
+            "input": {
+                "id": "header-encoded-word-split-multibyte",
+                "ability": "header.encoded_words",
+                "name": "X-Title",
+                "value": "=?UTF-8?Q?A=C3?= =?UTF-8?Q?=A9B?="
+            },
+            "expected": {
+                "class": "GenericHeader",
+                "name": "X-Title",
+                "raw_value": "=?UTF-8?Q?A=C3?= =?UTF-8?Q?=A9B?=",
+                "value": "AÃ©B",
+                "decoded_value": "AÃ©B",
+                "comments": [],
+                "string": "X-Title: =?UTF-8?Q?A=C3?= =?UTF-8?Q?=A9B?=",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-encoded-word-malformed-literal",
+            "ability": "header.encoded_words",
+            "input": {
+                "id": "header-encoded-word-malformed-literal",
+                "ability": "header.encoded_words",
+                "name": "X-Title",
+                "value": "Prefix =?UTF-8?X?notvalid?= suffix"
+            },
+            "expected": {
+                "class": "GenericHeader",
+                "name": "X-Title",
+                "raw_value": "Prefix =?UTF-8?X?notvalid?= suffix",
+                "value": "Prefix =?UTF-8?X?notvalid?= suffix",
+                "decoded_value": "Prefix =?UTF-8?X?notvalid?= suffix",
+                "comments": [],
+                "string": "X-Title: Prefix =?UTF-8?X?notvalid?= suffix",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-subject-preserves-parens-and-quotes",
+            "ability": "header.subject",
+            "input": {
+                "id": "header-subject-preserves-parens-and-quotes",
+                "ability": "header.subject",
+                "name": "Subject",
+                "value": "Re: \"Order #42\" (urgent update)"
+            },
+            "expected": {
+                "class": "SubjectHeader",
+                "name": "Subject",
+                "raw_value": "Re: \"Order #42\" (urgent update)",
+                "value": "Re: \"Order #42\" (urgent update)",
+                "decoded_value": "Re: \"Order #42\" (urgent update)",
+                "comments": [],
+                "string": "Subject: Re: \"Order #42\" (urgent update)",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-subject-encoded-words",
+            "ability": "header.subject",
+            "input": {
+                "id": "header-subject-encoded-words",
+                "ability": "header.subject",
+                "name": "Subject",
+                "value": "=?UTF-8?Q?Re:_Caf=C3=A9?= (menu) =?UTF-8?B?8J+Ygg==?="
+            },
+            "expected": {
+                "class": "SubjectHeader",
+                "name": "Subject",
+                "raw_value": "=?UTF-8?Q?Re:_Caf=C3=A9?= (menu) =?UTF-8?B?8J+Ygg==?=",
+                "value": "Re: Café (menu) 😂",
+                "decoded_value": "Re: Café (menu) 😂",
+                "comments": [],
+                "string": "Subject: =?UTF-8?Q?Re:_Caf=C3=A9?= (menu) =?UTF-8?B?8J+Ygg==?=",
+                "has_errors": false
+            }
+        },
+        {
+            "id": "header-address-simple",
+            "ability": "header.address",
+            "input": {
+                "id": "header-address-simple",
+                "ability": "header.address",
+                "name": "From",
+                "value": "alice@example.com"
+            },
+            "expected": {
+                "class": "AddressHeader",
+                "name": "From",
+                "raw_value": "alice@example.com",
+                "value": "alice@example.com",
+                "decoded_value": "alice@example.com",
+                "comments": [],
+                "string": "From: alice@example.com",
+                "has_errors": false,
+                "email": "alice@example.com",
+                "person_name": "",
+                "addresses": [
+                    {
+                        "name": "",
+                        "email": "alice@example.com"
+                    }
+                ],
+                "groups": []
+            }
+        },
+        {
+            "id": "header-address-display-and-angle",
+            "ability": "header.address",
+            "input": {
+                "id": "header-address-display-and-angle",
+                "ability": "header.address",
+                "name": "From",
+                "value": "Alice Example <alice@example.com>"
+            },
+            "expected": {
+                "class": "AddressHeader",
+                "name": "From",
+                "raw_value": "Alice Example <alice@example.com>",
+                "value": "alice@example.com",
+                "decoded_value": "Alice Example <alice@example.com>",
+                "comments": [],
+                "string": "From: Alice Example <alice@example.com>",
+                "has_errors": false,
+                "email": "alice@example.com",
+                "person_name": "Alice Example",
+                "addresses": [
+                    {
+                        "name": "Alice Example",
+                        "email": "alice@example.com"
+                    }
+                ],
+                "groups": []
+            }
+        },
+        {
+            "id": "header-address-quoted-and-multiple",
+            "ability": "header.address",
+            "input": {
+                "id": "header-address-quoted-and-multiple",
+                "ability": "header.address",
+                "name": "To",
+                "value": "\"Placeholder, Jane\" <jane@example.com>, Bob Example <bob@example.test>"
+            },
+            "expected": {
+                "class": "AddressHeader",
+                "name": "To",
+                "raw_value": "\"Placeholder, Jane\" <jane@example.com>, Bob Example <bob@example.test>",
+                "value": "jane@example.com",
+                "decoded_value": "Placeholder, Jane <jane@example.com>, Bob Example <bob@example.test>",
+                "comments": [],
+                "string": "To: \"Placeholder, Jane\" <jane@example.com>, Bob Example <bob@example.test>",
+                "has_errors": false,
+                "email": "jane@example.com",
+                "person_name": "Placeholder, Jane",
+                "addresses": [
+                    {
+                        "name": "Placeholder, Jane",
+                        "email": "jane@example.com"
+                    },
+                    {
+                        "name": "Bob Example",
+                        "email": "bob@example.test"
+                    }
+                ],
+                "groups": []
+            }
+        },
+        {
+            "id": "header-address-encoded-display-name",
+            "ability": "header.address",
+            "input": {
+                "id": "header-address-encoded-display-name",
+                "ability": "header.address",
+                "name": "From",
+                "value": "=?UTF-8?Q?Ren=C3=A9_Example?= <rene@example.com>"
+            },
+            "expected": {
+                "class": "AddressHeader",
+                "name": "From",
+                "raw_value": "=?UTF-8?Q?Ren=C3=A9_Example?= <rene@example.com>",
+                "value": "rene@example.com",
+                "decoded_value": "René Example <rene@example.com>",
+                "comments": [],
+                "string": "From: =?UTF-8?Q?Ren=C3=A9_Example?= <rene@example.com>",
+                "has_errors": false,
+                "email": "rene@example.com",
+                "person_name": "René Example",
+                "addresses": [
+                    {
+                        "name": "René Example",
+                        "email": "rene@example.com"
+                    }
+                ],
+                "groups": []
+            }
+        },
+        {
+            "id": "header-address-comment-as-name",
+            "ability": "header.address",
+            "input": {
+                "id": "header-address-comment-as-name",
+                "ability": "header.address",
+                "name": "Reply-To",
+                "value": "support@example.test (Support Desk)"
+            },
+            "expected": {
+                "class": "AddressHeader",
+                "name": "Reply-To",
+                "raw_value": "support@example.test (Support Desk)",
+                "value": "support@example.test",
+                "decoded_value": "support@example.test",
+                "comments": [
+                    "Support Desk"
+                ],
+                "string": "Reply-To: support@example.test (Support Desk)",
+                "has_errors": false,
+                "email": "support@example.test",
+                "person_name": "",
+                "addresses": [
+                    {
+                        "name": "",
+                        "email": "support@example.test"
+                    }
+                ],
+                "groups": []
+            }
+        },
+        {
+            "id": "header-address-has-address-check",
+            "ability": "header.address",
+            "input": {
+                "id": "header-address-has-address-check",
+                "ability": "header.address",
+                "name": "Cc",
+                "value": "Alice <alice@example.com>, Bob <BOB@EXAMPLE.TEST>",
+                "check_emails": [
+                    "alice@example.com",
+                    "bob@example.test",
+                    "missing@example.com"
+                ]
+            },
+            "expected": {
+                "class": "AddressHeader",
+                "name": "Cc",
+                "raw_value": "Alice <alice@example.com>, Bob <BOB@EXAMPLE.TEST>",
+                "value": "alice@example.com",
+                "decoded_value": "Alice <alice@example.com>, Bob <BOB@EXAMPLE.TEST>",
+                "comments": [],
+                "string": "Cc: Alice <alice@example.com>, Bob <BOB@EXAMPLE.TEST>",
+                "has_errors": false,
+                "email": "alice@example.com",
+                "person_name": "Alice",
+                "addresses": [
+                    {
+                        "name": "Alice",
+                        "email": "alice@example.com"
+                    },
+                    {
+                        "name": "Bob",
+                        "email": "BOB@EXAMPLE.TEST"
+                    }
+                ],
+                "groups": [],
+                "has_address": {
+                    "alice@example.com": true,
+                    "bob@example.test": true,
+                    "missing@example.com": false
+                }
+            }
+        },
+        {
+            "id": "header-address-group-basic",
+            "ability": "header.address_group",
+            "input": {
+                "id": "header-address-group-basic",
+                "ability": "header.address_group",
+                "name": "To",
+                "value": "Engineering Team: alice@example.com, Bob Example <bob@example.test>; carol@example.com"
+            },
+            "expected": {
+                "class": "AddressHeader",
+                "name": "To",
+                "raw_value": "Engineering Team: alice@example.com, Bob Example <bob@example.test>; carol@example.com",
+                "value": "Engineering Team",
+                "decoded_value": "Engineering Team: alice@example.com, Bob Example <bob@example.test>;, carol@example.com",
+                "comments": [],
+                "string": "To: Engineering Team: alice@example.com, Bob Example <bob@example.test>; carol@example.com",
+                "has_errors": false,
+                "email": "alice@example.com",
+                "person_name": "",
+                "addresses": [
+                    {
+                        "name": "",
+                        "email": "alice@example.com"
+                    },
+                    {
+                        "name": "Bob Example",
+                        "email": "bob@example.test"
+                    },
+                    {
+                        "name": "",
+                        "email": "carol@example.com"
+                    }
+                ],
+                "groups": [
+                    {
+                        "name": "Engineering Team",
+                        "addresses": [
+                            {
+                                "name": "",
+                                "email": "alice@example.com"
+                            },
+                            {
+                                "name": "Bob Example",
+                                "email": "bob@example.test"
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "id": "header-address-group-undisclosed",
+            "ability": "header.address_group",
+            "input": {
+                "id": "header-address-group-undisclosed",
+                "ability": "header.address_group",
+                "name": "To",
+                "value": "undisclosed-recipients:;"
+            },
+            "expected": {
+                "class": "AddressHeader",
+                "name": "To",
+                "raw_value": "undisclosed-recipients:;",
+                "value": "undisclosed-recipients",
+                "decoded_value": "undisclosed-recipients: ;",
+                "comments": [],
+                "string": "To: undisclosed-recipients:;",
+                "has_errors": false,
+                "email": null,
+                "person_name": null,
+                "addresses": [],
+                "groups": [
+                    {
+                        "name": "undisclosed-recipients",
+                        "addresses": []
+                    }
+                ]
+            }
+        },
+        {
+            "id": "header-date-rfc5322-numeric-tz",
+            "ability": "header.date",
+            "input": {
+                "id": "header-date-rfc5322-numeric-tz",
+                "ability": "header.date",
+                "name": "Date",
+                "value": "Tue, 15 Dec 2026 10:30:00 +0100"
+            },
+            "expected": {
+                "class": "DateHeader",
+                "name": "Date",
+                "raw_value": "Tue, 15 Dec 2026 10:30:00 +0100",
+                "value": "Tue, 15 Dec 2026 10:30:00 +0100",
+                "decoded_value": "Tue, 15 Dec 2026 10:30:00 +0100",
+                "comments": [],
+                "string": "Date: Tue, 15 Dec 2026 10:30:00 +0100",
+                "has_errors": false,
+                "timestamp": 1797327000,
+                "iso8601_utc": "2026-12-15T09:30:00+00:00",
+                "offset_seconds": 3600
+            }
+        },
+        {
+            "id": "header-date-rfc2822-obs-tz-and-comment",
+            "ability": "header.date",
+            "input": {
+                "id": "header-date-rfc2822-obs-tz-and-comment",
+                "ability": "header.date",
+                "name": "Date",
+                "value": "Wed, 15 Jul 2026 14:22:05 -0400 (EDT)"
+            },
+            "expected": {
+                "class": "DateHeader",
+                "name": "Date",
+                "raw_value": "Wed, 15 Jul 2026 14:22:05 -0400 (EDT)",
+                "value": "Wed, 15 Jul 2026 14:22:05 -0400",
+                "decoded_value": "Wed, 15 Jul 2026 14:22:05 -0400",
+                "comments": [
+                    "EDT"
+                ],
+                "string": "Date: Wed, 15 Jul 2026 14:22:05 -0400 (EDT)",
+                "has_errors": false,
+                "timestamp": 1784139725,
+                "iso8601_utc": "2026-07-15T18:22:05+00:00",
+                "offset_seconds": -14400
+            }
+        },
+        {
+            "id": "header-date-gmt-and-two-digit-year",
+            "ability": "header.date",
+            "input": {
+                "id": "header-date-gmt-and-two-digit-year",
+                "ability": "header.date",
+                "name": "Date",
+                "value": "Mon, 01 Jan 99 00:00:00 GMT"
+            },
+            "expected": {
+                "class": "DateHeader",
+                "name": "Date",
+                "raw_value": "Mon, 01 Jan 99 00:00:00 GMT",
+                "value": "Mon, 01 Jan 99 00:00:00 GMT",
+                "decoded_value": "Mon, 01 Jan 99 00:00:00 GMT",
+                "comments": [],
+                "string": "Date: Mon, 01 Jan 99 00:00:00 GMT",
+                "has_errors": false,
+                "timestamp": 915148800,
+                "iso8601_utc": "1999-01-01T00:00:00+00:00",
+                "offset_seconds": 0
+            }
+        },
+        {
+            "id": "header-date-utc-no-dow",
+            "ability": "header.date",
+            "input": {
+                "id": "header-date-utc-no-dow",
+                "ability": "header.date",
+                "name": "Resent-Date",
+                "value": "15 Dec 2026 09:00:00 +0000"
+            },
+            "expected": {
+                "class": "DateHeader",
+                "name": "Resent-Date",
+                "raw_value": "15 Dec 2026 09:00:00 +0000",
+                "value": "15 Dec 2026 09:00:00 +0000",
+                "decoded_value": "15 Dec 2026 09:00:00 +0000",
+                "comments": [],
+                "string": "Resent-Date: 15 Dec 2026 09:00:00 +0000",
+                "has_errors": false,
+                "timestamp": 1797325200,
+                "iso8601_utc": "2026-12-15T09:00:00+00:00",
+                "offset_seconds": 0
+            }
+        },
+        {
+            "id": "header-date-invalid",
+            "ability": "header.date",
+            "input": {
+                "id": "header-date-invalid",
+                "ability": "header.date",
+                "name": "Date",
+                "value": "not a valid date"
+            },
+            "expected": {
+                "class": "DateHeader",
+                "name": "Date",
+                "raw_value": "not a valid date",
+                "value": "not a valid date",
+                "decoded_value": "not a valid date",
+                "comments": [],
+                "string": "Date: not a valid date",
+                "has_errors": false,
+                "timestamp": null,
+                "iso8601_utc": null,
+                "offset_seconds": null
+            }
+        },
+        {
+            "id": "header-id-message-id",
+            "ability": "header.id",
+            "input": {
+                "id": "header-id-message-id",
+                "ability": "header.id",
+                "name": "Message-ID",
+                "value": "<msg-001.abc@mail.example.com>"
+            },
+            "expected": {
+                "class": "IdHeader",
+                "name": "Message-ID",
+                "raw_value": "<msg-001.abc@mail.example.com>",
+                "value": "msg-001.abc@mail.example.com",
+                "decoded_value": "msg-001.abc@mail.example.com",
+                "comments": [],
+                "string": "Message-ID: <msg-001.abc@mail.example.com>",
+                "has_errors": false,
+                "id": "msg-001.abc@mail.example.com",
+                "ids": [
+                    "msg-001.abc@mail.example.com"
+                ]
+            }
+        },
+        {
+            "id": "header-id-references-multiple",
+            "ability": "header.id",
+            "input": {
+                "id": "header-id-references-multiple",
+                "ability": "header.id",
+                "name": "References",
+                "value": "<root-1@example.com> <reply-2@example.test> (comment) <reply-3@example.com>"
+            },
+            "expected": {
+                "class": "IdHeader",
+                "name": "References",
+                "raw_value": "<root-1@example.com> <reply-2@example.test> (comment) <reply-3@example.com>",
+                "value": "root-1@example.com",
+                "decoded_value": "root-1@example.comreply-2@example.testreply-3@example.com",
+                "comments": [
+                    "comment"
+                ],
+                "string": "References: <root-1@example.com> <reply-2@example.test> (comment) <reply-3@example.com>",
+                "has_errors": false,
+                "id": "root-1@example.com",
+                "ids": [
+                    "root-1@example.com",
+                    "reply-2@example.test",
+                    "reply-3@example.com"
+                ]
+            }
+        },
+        {
+            "id": "header-id-content-id",
+            "ability": "header.id",
+            "input": {
+                "id": "header-id-content-id",
+                "ability": "header.id",
+                "name": "Content-ID",
+                "value": "<img-logo-1@example.test>"
+            },
+            "expected": {
+                "class": "IdHeader",
+                "name": "Content-ID",
+                "raw_value": "<img-logo-1@example.test>",
+                "value": "img-logo-1@example.test",
+                "decoded_value": "img-logo-1@example.test",
+                "comments": [],
+                "string": "Content-ID: <img-logo-1@example.test>",
+                "has_errors": false,
+                "id": "img-logo-1@example.test",
+                "ids": [
+                    "img-logo-1@example.test"
+                ]
+            }
+        },
+        {
+            "id": "header-param-content-type",
+            "ability": "header.parameter",
+            "input": {
+                "id": "header-param-content-type",
+                "ability": "header.parameter",
+                "name": "Content-Type",
+                "value": "text/plain; charset=\"UTF-8\"; format=flowed",
+                "check_params": [
+                    "charset",
+                    "format",
+                    "missing"
+                ]
+            },
+            "expected": {
+                "class": "ParameterHeader",
+                "name": "Content-Type",
+                "raw_value": "text/plain; charset=\"UTF-8\"; format=flowed",
+                "value": "text/plain",
+                "decoded_value": "text/plain; charset=UTF-8; format=flowed",
+                "comments": [],
+                "string": "Content-Type: text/plain; charset=\"UTF-8\"; format=flowed",
+                "has_errors": false,
+                "params": {
+                    "charset": {
+                        "has": true,
+                        "value": "UTF-8"
+                    },
+                    "format": {
+                        "has": true,
+                        "value": "flowed"
+                    },
+                    "missing": {
+                        "has": false,
+                        "value": null
+                    }
+                }
+            }
+        },
+        {
+            "id": "header-param-content-disposition",
+            "ability": "header.parameter",
+            "input": {
+                "id": "header-param-content-disposition",
+                "ability": "header.parameter",
+                "name": "Content-Disposition",
+                "value": "attachment; filename=\"quarterly report.pdf\"; size=1024",
+                "check_params": [
+                    "filename",
+                    "size"
+                ]
+            },
+            "expected": {
+                "class": "ParameterHeader",
+                "name": "Content-Disposition",
+                "raw_value": "attachment; filename=\"quarterly report.pdf\"; size=1024",
+                "value": "attachment",
+                "decoded_value": "attachment; filename=quarterly report.pdf; size=1024",
+                "comments": [],
+                "string": "Content-Disposition: attachment; filename=\"quarterly report.pdf\"; size=1024",
+                "has_errors": false,
+                "params": {
+                    "filename": {
+                        "has": true,
+                        "value": "quarterly report.pdf"
+                    },
+                    "size": {
+                        "has": true,
+                        "value": "1024"
+                    }
+                }
+            }
+        },
+        {
+            "id": "header-param-dkim-signature",
+            "ability": "header.parameter",
+            "input": {
+                "id": "header-param-dkim-signature",
+                "ability": "header.parameter",
+                "name": "DKIM-Signature",
+                "value": "v=1; a=rsa-sha256; d=example.com; s=sel1; bh=abc123==",
+                "check_params": [
+                    "v",
+                    "a",
+                    "d",
+                    "s",
+                    "bh"
+                ]
+            },
+            "expected": {
+                "class": "ParameterHeader",
+                "name": "DKIM-Signature",
+                "raw_value": "v=1; a=rsa-sha256; d=example.com; s=sel1; bh=abc123==",
+                "value": "1",
+                "decoded_value": "1; v=1; a=rsa-sha256; d=example.com; s=sel1; bh=abc123==",
+                "comments": [],
+                "string": "DKIM-Signature: v=1; a=rsa-sha256; d=example.com; s=sel1; bh=abc123==",
+                "has_errors": false,
+                "params": {
+                    "v": {
+                        "has": true,
+                        "value": "1"
+                    },
+                    "a": {
+                        "has": true,
+                        "value": "rsa-sha256"
+                    },
+                    "d": {
+                        "has": true,
+                        "value": "example.com"
+                    },
+                    "s": {
+                        "has": true,
+                        "value": "sel1"
+                    },
+                    "bh": {
+                        "has": true,
+                        "value": "abc123=="
+                    }
+                }
+            }
+        },
+        {
+            "id": "header-param-rfc2231-continuation",
+            "ability": "header.parameter_rfc2231",
+            "input": {
+                "id": "header-param-rfc2231-continuation",
+                "ability": "header.parameter_rfc2231",
+                "name": "Content-Disposition",
+                "value": "attachment; filename*0=\"long-report-\"; filename*1=\"2026-final.pdf\"",
+                "check_params": [
+                    "filename"
+                ]
+            },
+            "expected": {
+                "class": "ParameterHeader",
+                "name": "Content-Disposition",
+                "raw_value": "attachment; filename*0=\"long-report-\"; filename*1=\"2026-final.pdf\"",
+                "value": "attachment",
+                "decoded_value": "attachment; filename=long-report-2026-final.pdf",
+                "comments": [],
+                "string": "Content-Disposition: attachment; filename*0=\"long-report-\"; filename*1=\"2026-final.pdf\"",
+                "has_errors": false,
+                "params": {
+                    "filename": {
+                        "has": true,
+                        "value": "long-report-2026-final.pdf"
+                    }
+                }
+            }
+        },
+        {
+            "id": "header-param-rfc2231-charset-percent",
+            "ability": "header.parameter_rfc2231",
+            "input": {
+                "id": "header-param-rfc2231-charset-percent",
+                "ability": "header.parameter_rfc2231",
+                "name": "Content-Disposition",
+                "value": "attachment; filename*=UTF-8'en'caf%C3%A9%20menu.pdf",
+                "check_params": [
+                    "filename"
+                ]
+            },
+            "expected": {
+                "class": "ParameterHeader",
+                "name": "Content-Disposition",
+                "raw_value": "attachment; filename*=UTF-8'en'caf%C3%A9%20menu.pdf",
+                "value": "attachment",
+                "decoded_value": "attachment; filename=café menu.pdf",
+                "comments": [],
+                "string": "Content-Disposition: attachment; filename*=UTF-8'en'caf%C3%A9%20menu.pdf",
+                "has_errors": false,
+                "params": {
+                    "filename": {
+                        "has": true,
+                        "value": "café menu.pdf"
+                    }
+                }
+            }
+        },
+        {
+            "id": "header-param-rfc2231-split-charset",
+            "ability": "header.parameter_rfc2231",
+            "input": {
+                "id": "header-param-rfc2231-split-charset",
+                "ability": "header.parameter_rfc2231",
+                "name": "Content-Disposition",
+                "value": "attachment; filename*0*=UTF-8''r%C3%A9sum%C3%A9-; filename*1*=2026%20draft.txt",
+                "check_params": [
+                    "filename"
+                ]
+            },
+            "expected": {
+                "class": "ParameterHeader",
+                "name": "Content-Disposition",
+                "raw_value": "attachment; filename*0*=UTF-8''r%C3%A9sum%C3%A9-; filename*1*=2026%20draft.txt",
+                "value": "attachment",
+                "decoded_value": "attachment; filename=résumé-2026 draft.txt",
+                "comments": [],
+                "string": "Content-Disposition: attachment; filename*0*=UTF-8''r%C3%A9sum%C3%A9-; filename*1*=2026%20draft.txt",
+                "has_errors": false,
+                "params": {
+                    "filename": {
+                        "has": true,
+                        "value": "résumé-2026 draft.txt"
+                    }
+                }
+            }
+        },
+        {
+            "id": "header-param-rfc2231-latin1",
+            "ability": "header.parameter_rfc2231",
+            "input": {
+                "id": "header-param-rfc2231-latin1",
+                "ability": "header.parameter_rfc2231",
+                "name": "Content-Disposition",
+                "value": "attachment; filename*=ISO-8859-1''gr%FC%DFe.txt",
+                "check_params": [
+                    "filename"
+                ]
+            },
+            "expected": {
+                "class": "ParameterHeader",
+                "name": "Content-Disposition",
+                "raw_value": "attachment; filename*=ISO-8859-1''gr%FC%DFe.txt",
+                "value": "attachment",
+                "decoded_value": "attachment; filename=grüße.txt",
+                "comments": [],
+                "string": "Content-Disposition: attachment; filename*=ISO-8859-1''gr%FC%DFe.txt",
+                "has_errors": false,
+                "params": {
+                    "filename": {
+                        "has": true,
+                        "value": "grüße.txt"
+                    }
+                }
+            }
+        },
+        {
+            "id": "header-param-encoded-word-filename",
+            "ability": "header.parameter_rfc2231",
+            "input": {
+                "id": "header-param-encoded-word-filename",
+                "ability": "header.parameter_rfc2231",
+                "name": "Content-Disposition",
+                "value": "attachment; filename=\"=?UTF-8?Q?caf=C3=A9.txt?=\"",
+                "check_params": [
+                    "filename"
+                ]
+            },
+            "expected": {
+                "class": "ParameterHeader",
+                "name": "Content-Disposition",
+                "raw_value": "attachment; filename=\"=?UTF-8?Q?caf=C3=A9.txt?=\"",
+                "value": "attachment",
+                "decoded_value": "attachment; filename=café.txt",
+                "comments": [],
+                "string": "Content-Disposition: attachment; filename=\"=?UTF-8?Q?caf=C3=A9.txt?=\"",
+                "has_errors": false,
+                "params": {
+                    "filename": {
+                        "has": true,
+                        "value": "café.txt"
+                    }
+                }
+            }
+        },
+        {
+            "id": "header-received-full",
+            "ability": "header.received",
+            "input": {
+                "id": "header-received-full",
+                "ability": "header.received",
+                "name": "Received",
+                "value": "from mail-out.example.com (mx1.example.com [192.0.2.10]) by mx-in.example.test (Postfix [198.51.100.20]) with ESMTPS id ABC12345 for <alice@example.test>; Tue, 15 Dec 2026 10:30:00 +0000"
+            },
+            "expected": {
+                "class": "ReceivedHeader",
+                "name": "Received",
+                "raw_value": "from mail-out.example.com (mx1.example.com [192.0.2.10]) by mx-in.example.test (Postfix [198.51.100.20]) with ESMTPS id ABC12345 for <alice@example.test>; Tue, 15 Dec 2026 10:30:00 +0000",
+                "value": "from mail-out.example.com (mx1.example.com [192.0.2.10]) by mx-in.example.test (Postfix [198.51.100.20]) with ESMTPS id ABC12345 for <alice@example.test>; Tue, 15 Dec 2026 10:30:00 +0000",
+                "decoded_value": "from mail-out.example.com (mx1.example.com [192.0.2.10]) by mx-in.example.test (Postfix [198.51.100.20]) with ESMTPS id ABC12345 for <alice@example.test>; Tue, 15 Dec 2026 10:30:00 +0000; from=mail-out.example.com (mx1.example.com [192.0.2.10]); by=mx-in.example.test (Postfix [198.51.100.20]); with=ESMTPS; id=ABC12345; for=<alice@example.test>",
+                "comments": [
+                    "mx1.example.com [192.0.2.10]",
+                    "Postfix [198.51.100.20]"
+                ],
+                "string": "Received: from mail-out.example.com (mx1.example.com [192.0.2.10]) by mx-in.example.test (Postfix [198.51.100.20]) with ESMTPS id ABC12345 for <alice@example.test>; Tue, 15 Dec 2026 10:30:00 +0000",
+                "has_errors": false,
+                "params": []
+            }
+        },
+        {
+            "id": "header-received-ipv6",
+            "ability": "header.received",
+            "input": {
+                "id": "header-received-ipv6",
+                "ability": "header.received",
+                "name": "Received",
+                "value": "from sender.example.com ([IPv6:2001:db8::1]) by receiver.example.test with SMTP id XYZ999; Tue, 15 Dec 2026 11:00:00 +0100"
+            },
+            "expected": {
+                "class": "ReceivedHeader",
+                "name": "Received",
+                "raw_value": "from sender.example.com ([IPv6:2001:db8::1]) by receiver.example.test with SMTP id XYZ999; Tue, 15 Dec 2026 11:00:00 +0100",
+                "value": "from sender.example.com ([IPv6:2001:db8::1]) by receiver.example.test with SMTP id XYZ999; Tue, 15 Dec 2026 11:00:00 +0100",
+                "decoded_value": "from sender.example.com ([IPv6:2001:db8::1]) by receiver.example.test with SMTP id XYZ999; Tue, 15 Dec 2026 11:00:00 +0100; from=sender.example.com ([IPv6:2001:db8::1]); by=receiver.example.test; with=SMTP; id=XYZ999",
+                "comments": [
+                    "[IPv6:2001:db8::1]"
+                ],
+                "string": "Received: from sender.example.com ([IPv6:2001:db8::1]) by receiver.example.test with SMTP id XYZ999; Tue, 15 Dec 2026 11:00:00 +0100",
+                "has_errors": false,
+                "params": []
+            }
+        },
+        {
+            "id": "header-received-minimal",
+            "ability": "header.received",
+            "input": {
+                "id": "header-received-minimal",
+                "ability": "header.received",
+                "name": "Received",
+                "value": "by local.example.test via pipe; Tue, 15 Dec 2026 12:00:00 +0000"
+            },
+            "expected": {
+                "class": "ReceivedHeader",
+                "name": "Received",
+                "raw_value": "by local.example.test via pipe; Tue, 15 Dec 2026 12:00:00 +0000",
+                "value": "by local.example.test via pipe; Tue, 15 Dec 2026 12:00:00 +0000",
+                "decoded_value": "by local.example.test via pipe; Tue, 15 Dec 2026 12:00:00 +0000; by=local.example.test; via=pipe",
+                "comments": [],
+                "string": "Received: by local.example.test via pipe; Tue, 15 Dec 2026 12:00:00 +0000",
+                "has_errors": false,
+                "params": []
+            }
+        },
+        {
+            "id": "header-get-as-custom-address",
+            "ability": "header.get_as",
+            "input": {
+                "id": "header-get-as-custom-address",
+                "ability": "header.get_as",
+                "name": "X-Original-Sender",
+                "value": "Jane Van Placeholder <jane@example.com>",
+                "as_type": "AddressHeader"
+            },
+            "expected": {
+                "class": "AddressHeader",
+                "name": "X-Original-Sender",
+                "raw_value": "Jane Van Placeholder <jane@example.com>",
+                "value": "jane@example.com",
+                "decoded_value": "Jane Van Placeholder <jane@example.com>",
+                "comments": [],
+                "string": "X-Original-Sender: Jane Van Placeholder <jane@example.com>",
+                "has_errors": false,
+                "email": "jane@example.com",
+                "person_name": "Jane Van Placeholder",
+                "addresses": [
+                    {
+                        "name": "Jane Van Placeholder",
+                        "email": "jane@example.com"
+                    }
+                ],
+                "groups": []
+            }
+        },
+        {
+            "id": "header-get-as-custom-date",
+            "ability": "header.get_as",
+            "input": {
+                "id": "header-get-as-custom-date",
+                "ability": "header.get_as",
+                "name": "X-Scheduled-At",
+                "value": "Tue, 15 Dec 2026 10:30:00 +0000",
+                "as_type": "DateHeader"
+            },
+            "expected": {
+                "class": "DateHeader",
+                "name": "X-Scheduled-At",
+                "raw_value": "Tue, 15 Dec 2026 10:30:00 +0000",
+                "value": "Tue, 15 Dec 2026 10:30:00 +0000",
+                "decoded_value": "Tue, 15 Dec 2026 10:30:00 +0000",
+                "comments": [],
+                "string": "X-Scheduled-At: Tue, 15 Dec 2026 10:30:00 +0000",
+                "has_errors": false,
+                "timestamp": 1797330600,
+                "iso8601_utc": "2026-12-15T10:30:00+00:00",
+                "offset_seconds": 0
+            }
+        },
+        {
+            "id": "header-get-as-custom-parameter",
+            "ability": "header.get_as",
+            "input": {
+                "id": "header-get-as-custom-parameter",
+                "ability": "header.get_as",
+                "name": "X-Custom-Params",
+                "value": "enabled; mode=strict; label=\"alpha\"",
+                "as_type": "ParameterHeader",
+                "check_params": [
+                    "mode",
+                    "label"
+                ]
+            },
+            "expected": {
+                "class": "ParameterHeader",
+                "name": "X-Custom-Params",
+                "raw_value": "enabled; mode=strict; label=\"alpha\"",
+                "value": "enabled",
+                "decoded_value": "enabled; mode=strict; label=alpha",
+                "comments": [],
+                "string": "X-Custom-Params: enabled; mode=strict; label=\"alpha\"",
+                "has_errors": false,
+                "params": {
+                    "mode": {
+                        "has": true,
+                        "value": "strict"
+                    },
+                    "label": {
+                        "has": true,
+                        "value": "alpha"
+                    }
+                }
+            }
+        }
+    ]
+}
