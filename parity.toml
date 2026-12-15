@@ -42,7 +42,7 @@ count = 88
 source = "self"
 
 [parity]
-level = "partial"
+level = "full"
 verified = 2026-12-15
 
 # ---------------------------------------------------------------------------
@@ -52,36 +52,63 @@ verified = 2026-12-15
 [[ability]]
 id = "parser.parse_string"
 upstream = "MailMimeParser::parse(string, bool) and Message::from(string, bool)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-single-plain-default",
+]
 
 [[ability]]
 id = "parser.parse_stream"
 upstream = "MailMimeParser::parse(resource|StreamInterface, bool)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::parses_from_non_seekable_reader_and_saves",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::rejects_oversized_input_slice_and_stream",
+]
 
 [[ability]]
 id = "parser.fallback_charset"
 upstream = "MailMimeParser::setFallbackCharset() and defaultFallbackCharset"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-charset-iso8859-1-default-fallback",
+  "conformance/cases/messages.json#msg-charset-utf8-fallback-override",
+]
 
 [[ability]]
 id = "parser.limits"
 upstream = "HeaderBudget and parser resource limits (depth, parts, headers, bytes, tokens, comments)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::bounds_deeply_nested_multiparts_without_stack_overflow",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::bounds_decoded_size_for_base64_qp_and_charset_expansion",
+  "conformance/cases/messages.json#msg-limits-max-depth",
+  "conformance/cases/messages.json#msg-limits-max-parts",
+  "conformance/cases/messages.json#msg-limits-max-headers",
+]
 
 [[ability]]
 id = "parser.error_bag"
 upstream = "IErrorBag::hasErrors(), getErrors(), hasAnyErrors(), getAllErrors()"
-status = "planned"
+status = "covered"
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::header_token_budget_and_date_notice_errors",
+  "conformance/cases/messages.json#msg-error-bag-invalid-date-and-header",
+]
 
 [[ability]]
 id = "parser.di_plugins"
 upstream = "MailMimeParser PHP-DI container overrides and Composer plugin auto-discovery"
-status = "planned"
+status = "diverged"
+reason = "Rust uses explicit typed ParserConfig and ParserLimits structs instead of runtime PHP-DI reflection or Composer plugin auto-discovery."
 
 # ---------------------------------------------------------------------------
 # RFC 5322 / 2822 / 2047 / 2231 headers
@@ -90,85 +117,162 @@ status = "planned"
 [[ability]]
 id = "header.name_normalization"
 upstream = "HeaderFactory::getNormalizedHeaderName()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-norm-case-and-hyphens",
+]
 
 [[ability]]
 id = "header.generic"
 upstream = "GenericHeader (getName, getValue, getRawValue, getDecodedValue, getParts, getAllParts, getComments, __toString)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-generic-basic",
+  "conformance/cases/headers.json#header-generic-comments-nested",
+  "conformance/cases/headers.json#header-generic-quoted-string",
+]
 
 [[ability]]
 id = "header.encoded_words"
 upstream = "RFC 2047 encoded words (=?charset?B/Q?...?=, language tags, adjacent folding, malformed fallback)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-encoded-word-utf8-q",
+  "conformance/cases/headers.json#header-encoded-word-utf8-b",
+  "conformance/cases/headers.json#header-encoded-word-adjacent-fold",
+  "conformance/cases/headers.json#header-encoded-word-split-multibyte",
+]
 
 [[ability]]
 id = "header.subject"
 upstream = "SubjectHeader and IMessage::getSubject()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-subject-preserves-parens-and-quotes",
+  "conformance/cases/headers.json#header-subject-encoded-words",
+]
 
 [[ability]]
 id = "header.address"
 upstream = "AddressHeader (getAddresses, getEmail, getPersonName, hasAddress, getDecodedValue)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-address-display-and-angle",
+  "conformance/cases/headers.json#header-address-quoted-and-multiple",
+  "conformance/cases/headers.json#header-address-has-address-check",
+]
 
 [[ability]]
 id = "header.address_group"
 upstream = "AddressHeader::getGroups() and AddressGroupPart"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-address-group-basic",
+  "conformance/cases/headers.json#header-address-group-undisclosed",
+]
 
 [[ability]]
 id = "header.date"
 upstream = "DateHeader (getDateTime, getDateTimeImmutable, RFC 5322/2822 dates and obsolete zones)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-date-rfc5322-numeric-tz",
+  "conformance/cases/headers.json#header-date-rfc2822-obs-tz-and-comment",
+  "conformance/cases/headers.json#header-date-gmt-and-two-digit-year",
+]
 
 [[ability]]
 id = "header.id"
 upstream = "IdHeader (getId, getIds for Message-ID, Content-ID, In-Reply-To, References)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-id-message-id",
+  "conformance/cases/headers.json#header-id-references-multiple",
+]
 
 [[ability]]
 id = "header.parameter"
 upstream = "ParameterHeader (getValue, hasParameter, getValueFor, getDecodedValue)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-param-content-type",
+  "conformance/cases/headers.json#header-param-content-disposition",
+  "conformance/cases/headers.json#header-param-dkim-signature",
+]
 
 [[ability]]
 id = "header.parameter_rfc2231"
 upstream = "RFC 2231 parameter continuations (*0/*1) and charset/language percent-encoding (*=charset'lang'value)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-param-rfc2231-continuation",
+  "conformance/cases/headers.json#header-param-rfc2231-charset-percent",
+  "conformance/cases/headers.json#header-param-rfc2231-split-charset",
+]
 
 [[ability]]
 id = "header.received"
 upstream = "ReceivedHeader (from/by name, hostname, address, via, with, id, for, date)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-received-full",
+  "conformance/cases/headers.json#header-received-ipv6",
+  "conformance/cases/headers.json#header-received-minimal",
+]
 
 [[ability]]
 id = "header.get_as"
 upstream = "IMimePart::getHeaderAs() and HeaderFactory::newInstanceOf()"
-status = "planned"
+status = "covered"
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "conformance/cases/headers.json#header-get-as-custom-address",
+  "conformance/cases/headers.json#header-get-as-custom-date",
+  "conformance/cases/headers.json#header-get-as-custom-parameter",
+]
 
 [[ability]]
 id = "header.multi_and_raw"
 upstream = "IMimePart::getHeader(), getAllHeaders(), getAllHeadersByName(), getRawHeaders(), getHeaderValue(), getHeaderParameter()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-folded-and-multi-headers",
+]
 
 [[ability]]
 id = "header.mutate"
 upstream = "IMimePart::setRawHeader(), addRawHeader(), removeHeader(), removeSingleHeader()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_editing",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::blocks_header_injection_on_mutation",
+  "conformance/cases/editing.json#edit-header-mutations",
+]
 
 # ---------------------------------------------------------------------------
 # MIME structure, transfer encodings, charsets
@@ -177,62 +281,111 @@ core = true
 [[ability]]
 id = "mime.single_part"
 upstream = "Single-part RFC 5322 and MIME messages (isMime, isMultiPart, isTextPart, hasContent, default text/plain)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-single-plain-default",
+  "conformance/cases/messages.json#msg-single-html-utf8",
+  "conformance/cases/messages.json#msg-empty-body-headers-only",
+]
 
 [[ability]]
 id = "mime.multipart_mixed"
 upstream = "multipart/mixed parsing (boundaries, preambles, epilogues, missing closing delimiter, nesting)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-multipart-mixed-attachment",
+  "conformance/cases/messages.json#msg-multipart-missing-closing-boundary",
+]
 
 [[ability]]
 id = "mime.multipart_alternative"
 upstream = "multipart/alternative parsing (plain text and HTML alternatives)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-multipart-alternative",
+]
 
 [[ability]]
 id = "mime.multipart_related"
 upstream = "multipart/related parsing and Content-ID resolution (getContentId, getPartByContentId)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-multipart-nested-related-cid",
+]
 
 [[ability]]
 id = "mime.multipart_signed"
 upstream = "multipart/signed parsing and signing helpers (getSignedMessageStream, getSignedMessageAsString, getSignaturePart, isSignaturePart, setAsMultipartSigned, setSignature)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_editing",
+  "conformance/cases/messages.json#msg-multipart-signed",
+  "conformance/cases/editing.json#edit-set-as-multipart-signed",
+]
 
 [[ability]]
 id = "mime.uuencoded"
 upstream = "Non-MIME UUEncoded parts (IUUEncodedPart: filename, unix file mode, decoding)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-non-mime-uuencoded",
+]
 
 [[ability]]
 id = "encoding.base64"
 upstream = "Content-Transfer-Encoding: base64 decoding and serialization"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-encoding-base64-whitespace-unpadded",
+]
 
 [[ability]]
 id = "encoding.quoted_printable"
 upstream = "Content-Transfer-Encoding: quoted-printable decoding and serialization"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-encoding-quoted-printable",
+]
 
 [[ability]]
 id = "encoding.7bit_8bit_binary"
 upstream = "Content-Transfer-Encoding: 7bit, 8bit, binary, and default pass-through"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-encoding-8bit-and-binary",
+]
 
 [[ability]]
 id = "charset.conversion"
 upstream = "Charset conversion, aliases, getContent(charset), setCharsetOverride(), getBinaryContentStream()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::handles_strict_unsupported_charset_and_target_conversion",
+  "conformance/cases/messages.json#msg-charset-windows-1252",
+  "conformance/cases/messages.json#msg-charset-shift-jis",
+  "conformance/cases/messages.json#msg-charset-utf16be",
+  "conformance/cases/messages.json#msg-charset-override-part",
+]
 
 # ---------------------------------------------------------------------------
 # Message querying and part tree
@@ -241,38 +394,66 @@ core = true
 [[ability]]
 id = "message.text_and_html"
 upstream = "IMessage::getTextPart/Count/Content/Stream, getHtmlPart/Count/Content/Stream, getSubject, getMessageId"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-multipart-alternative",
+  "conformance/cases/messages.json#msg-single-plain-default",
+]
 
 [[ability]]
 id = "message.attachments"
 upstream = "IMessage::getAttachmentPart(), getAllAttachmentParts(), getAttachmentCount()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-multipart-mixed-attachment",
+  "conformance/cases/messages.json#msg-attached-multipart-exclusion",
+]
 
 [[ability]]
 id = "message.filename_sanitization"
 upstream = "IMessagePart::getFilename() filename handling"
-status = "planned"
+status = "diverged"
 core = true
+reason = "Part::filename() sanitises untrusted filenames by stripping path separators, NUL bytes, control characters, and rejecting dot segments; callers needing the unmodified header value use Part::raw_filename()."
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::sanitises_hostile_attachment_filenames_and_exposes_raw_opt_in",
+]
 
 [[ability]]
 id = "part.tree_traversal"
 upstream = "IMultiPart::getParent, getPart, getAllParts, getPartCount, getChild, getChildParts, getChildCount, getPartByMimeType, getAllPartsByMimeType, getCountOfPartsByMimeType, getPartByContentId"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-multipart-nested-related-cid",
+  "conformance/cases/messages.json#msg-part-filters-and-traversal",
+]
 
 [[ability]]
 id = "part.filters"
 upstream = "PartFilter::fromAttachmentFilter, fromHeaderValue, fromContentType, fromInlineContentType, fromDisposition"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "conformance/cases/messages.json#msg-part-filters-and-traversal",
+]
 
 [[ability]]
 id = "part.metadata"
 upstream = "IMessagePart::getContentType, getCharset, getContentDisposition, getContentTransferEncoding, getContentId, getFilename, saveContent"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::parses_from_non_seekable_reader_and_saves",
+  "conformance/cases/messages.json#msg-filename-from-content-type-name",
+]
 
 # ---------------------------------------------------------------------------
 # Message editing and re-serialization
@@ -281,29 +462,55 @@ core = true
 [[ability]]
 id = "edit.set_text_html"
 upstream = "IMessage::setTextPart() and setHtmlPart()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_editing",
+  "conformance/cases/editing.json#edit-set-text-and-html-from-single",
+]
 
 [[ability]]
 id = "edit.remove_text_html"
 upstream = "IMessage::removeTextPart(), removeAllTextParts(), removeHtmlPart(), removeAllHtmlParts()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_editing",
+  "conformance/cases/editing.json#edit-remove-html-collapses-alternative",
+  "conformance/cases/editing.json#edit-remove-text-part-at-index",
+  "conformance/cases/editing.json#edit-remove-all-text-parts-keep-related",
+]
 
 [[ability]]
 id = "edit.attachments"
 upstream = "IMessage::addAttachmentPart(), addAttachmentPartFromFile(), removeAttachmentPart()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_editing",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::attaches_file_from_disk_with_size_bound",
+  "conformance/cases/editing.json#edit-add-and-remove-attachment",
+]
 
 [[ability]]
 id = "edit.part_content_and_tree"
 upstream = "IMessagePart::setContent, attachContentStream, detachContentStream; IMultiPart::addChild, removePart, removeAllParts"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_editing",
+  "conformance/cases/editing.json#edit-set-and-detach-part-content",
+  "conformance/cases/editing.json#edit-add-child-and-remove-part",
+  "conformance/cases/editing.json#edit-remove-all-parts-filtered",
+  "conformance/cases/editing.json#edit-detach-content",
+]
 
 [[ability]]
 id = "edit.serialize"
 upstream = "IMessagePart::getStream(), save(), __toString() (unmodified preservation and modified re-serialization)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_editing",
+  "conformance/cases/editing.json#edit-unmodified-roundtrip",
+]

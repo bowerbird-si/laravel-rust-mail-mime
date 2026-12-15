@@ -105,15 +105,6 @@ function serializeHeader(IHeader $header, array $case = []): array
     } elseif ($header instanceof IdHeader) {
         $out['id'] = $header->getId();
         $out['ids'] = array_values($header->getIds());
-    } elseif ($header instanceof ParameterHeader) {
-        $params = [];
-        foreach ($case['check_params'] ?? [] as $param) {
-            $params[$param] = [
-                'has' => $header->hasParameter($param),
-                'value' => $header->getValueFor($param),
-            ];
-        }
-        $out['params'] = $params;
     } elseif ($header instanceof ReceivedHeader) {
         $dt = $header->getDateTime();
         $out['from_name'] = $header->getFromName();
@@ -130,6 +121,15 @@ function serializeHeader(IHeader $header, array $case = []): array
         $out['iso8601_utc'] = $dt !== null
             ? DateTimeImmutable::createFromMutable($dt)->setTimezone(new DateTimeZone('UTC'))->format(DateTimeInterface::ATOM)
             : null;
+    } elseif ($header instanceof ParameterHeader) {
+        $params = [];
+        foreach ($case['check_params'] ?? [] as $param) {
+            $params[$param] = [
+                'has' => $header->hasParameter($param),
+                'value' => $header->getValueFor($param),
+            ];
+        }
+        $out['params'] = $params;
     }
 
     return $out;

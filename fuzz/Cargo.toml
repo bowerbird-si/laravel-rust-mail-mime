@@ -1,0 +1,33 @@
+[package]
+name = "laravel-rust-mail-mime-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+laravel-rust-mail-mime-core = { path = "../crates/laravel-rust-mail-mime-core" }
+
+[[bin]]
+name = "parse_message"
+path = "fuzz_targets/parse_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_headers"
+path = "fuzz_targets/parse_headers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_content"
+path = "fuzz_targets/decode_content.rs"
+test = false
+doc = false
+bench = false

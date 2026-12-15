@@ -1047,7 +1047,18 @@
                 ],
                 "string": "Received: from mail-out.example.com (mx1.example.com [192.0.2.10]) by mx-in.example.test (Postfix [198.51.100.20]) with ESMTPS id ABC12345 for <alice@example.test>; Tue, 15 Dec 2026 10:30:00 +0000",
                 "has_errors": false,
-                "params": []
+                "from_name": "mail-out.example.com",
+                "from_hostname": "mx1.example.com",
+                "from_address": "192.0.2.10",
+                "by_name": "mx-in.example.test",
+                "by_hostname": "Postfix",
+                "by_address": "198.51.100.20",
+                "via": null,
+                "with": "ESMTPS",
+                "id": "ABC12345",
+                "for": "<alice@example.test>",
+                "timestamp": 1797330600,
+                "iso8601_utc": "2026-12-15T10:30:00+00:00"
             }
         },
         {
@@ -1070,7 +1081,18 @@
                 ],
                 "string": "Received: from sender.example.com ([IPv6:2001:db8::1]) by receiver.example.test with SMTP id XYZ999; Tue, 15 Dec 2026 11:00:00 +0100",
                 "has_errors": false,
-                "params": []
+                "from_name": "sender.example.com",
+                "from_hostname": null,
+                "from_address": ":2001:db8::1",
+                "by_name": "receiver.example.test",
+                "by_hostname": null,
+                "by_address": null,
+                "via": null,
+                "with": "SMTP",
+                "id": "XYZ999",
+                "for": null,
+                "timestamp": 1797328800,
+                "iso8601_utc": "2026-12-15T10:00:00+00:00"
             }
         },
         {
@@ -1091,7 +1113,18 @@
                 "comments": [],
                 "string": "Received: by local.example.test via pipe; Tue, 15 Dec 2026 12:00:00 +0000",
                 "has_errors": false,
-                "params": []
+                "from_name": null,
+                "from_hostname": null,
+                "from_address": null,
+                "by_name": "local.example.test",
+                "by_hostname": null,
+                "by_address": null,
+                "via": "pipe",
+                "with": null,
+                "id": null,
+                "for": null,
+                "timestamp": 1797336000,
+                "iso8601_utc": "2026-12-15T12:00:00+00:00"
             }
         },
         {

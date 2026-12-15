@@ -1,0 +1,30 @@
+[package]
+name = "laravel-rust-mail-mime-core"
+description = "Rust port of zbateson/mail-mime-parser: framework-free streaming MIME email parser and message editor. Community package, not affiliated with Laravel."
+documentation = "https://docs.rs/laravel-rust-mail-mime-core"
+readme = "README.md"
+keywords = ["laravel", "mail-mime", "mail-mime-parser", "zbateson", "mime"]
+categories = ["email", "parser-implementations"]
+include = ["src/**", "README.md", "LICENSE", "NOTICE", "LICENSES/**", "Cargo.toml"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+encoding_rs.workspace = true
+getrandom.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+# 1.0.157 is the first version without RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+serde_json = "1.0.157"
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -1,0 +1,14 @@
+From: alice@example.com
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b"
+
+--b
+Content-Type: text/plain
+
+Hi
+--b
+Content-Disposition: attachment; filename="../../a.bin"
+Content-Transfer-Encoding: base64
+
+YWJj
+--b--
