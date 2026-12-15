@@ -15,6 +15,7 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+getrandom.workspace = true
 http-body-util.workspace = true
 laravel-rust.workspace = true
 laravel-rust-mail-mime-core = { version = "0.1.0", path = "../laravel-rust-mail-mime-core" }

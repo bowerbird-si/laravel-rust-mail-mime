@@ -58,16 +58,21 @@ fn inspect(raw_email: &str) -> Result<(), MailMimeError> {
 | `$msg->setTextPart($s, $cs)` / `setHtmlPart($s, $cs)` | `msg.set_text_part(s, cs)` / `msg.set_html_part(s, cs)` |
 | `$msg->removeAllTextParts($move)` / `removeAllHtmlParts($move)` | `msg.remove_all_text_parts(move_related)` / `msg.remove_all_html_parts(move_related)` |
 | `$msg->getAllAttachmentParts()` / `addAttachmentPart(...)` | `msg.all_attachment_parts()` / `msg.add_attachment_part(...)` |
-| `$msg->getSignedMessageAsString()` / `getSignaturePart()` | `msg.signed_message_string()` / `msg.signature_part()` |
+| `$msg->getSignedMessageAsString()` / `getSignaturePart()` | `msg.signed_message_canonical_bytes()` (or `signed_message_string()`) / `msg.signature_part()` |
 | `$msg->setAsMultipartSigned($m, $p)` / `setSignature($b)` | `msg.set_as_multipart_signed(m, p)` / `msg.set_signature(b)` |
-| `$part->getContent()` / `getBinaryContentStream()` | `part.content()` / `part.binary_content()` |
+| `$header->getParts()` / `getAllParts()` | `header.parts()` / `header.all_parts()` |
+| `$part->getParent()` | `msg.parent_of(part)` / `ancestor.parent_of(part)` |
+| `$part->attachContentStream($stream)` / `removePart($p)` | `part.attach_content_reader(reader, cs)` / `part.remove_first_part(filter)` |
+| `$part->getContent()` / `getBinaryContentStream()` | `part.content()` / `part.binary_content()` (or `*_with_budget(&mut budget)`) |
 | `$part->saveContent($dest)` / `$msg->save($dest)` | `part.save_content(writer)` / `msg.save(writer)` |
 | `$msg->hasAnyErrors(true, LogLevel::ERROR)` | `msg.has_any_errors(true, DiagnosticLevel::Error)` |
 
 ## Deliberate differences from PHP
 
-1. **Sanitised attachment filenames (`message.filename_sanitization`):** `Part::filename()` removes path separators (`/` and `\`), NUL bytes, and ASCII control characters, and returns `None` for `.`, `..`, or empty names. Call `Part::raw_filename()` if you explicitly need the unmodified header parameter value.
+1. **Sanitised attachment filenames (`message.filename_sanitization`):** `Part::filename()` removes path separators (`/` and `\`), Windows drive prefixes, leading dots (`.htaccess` becomes `htaccess`), NUL bytes, and ASCII control characters, and returns `None` for `.`, `..`, or empty names. Call `Part::raw_filename()` if you explicitly need the unmodified header parameter value.
 2. **Typed configuration instead of PHP-DI (`parser.di_plugins`):** Configure limits and charsets with `ParserConfig`, `ParserLimits`, or `MailMimeConfig` rather than runtime PHP-DI definitions or Composer plugin auto-discovery.
-3. **Hardened resource defaults:** `ParserLimits::default()` caps MIME nesting depth at `64` (configurable to `256` or higher to match upstream PHP's default), raw input size at `64 MiB`, decoded single-part size at `32 MiB`, and cumulative decoded storage size at `64 MiB`.
-4. **Header mutation validation:** `set_raw_header()` and `add_raw_header()` reject invalid RFC 5322 header names and bare CR/LF bytes outside valid folding sequences (`\r\n ` or `\r\n\t`).
-5. **Typed `Result` errors:** I/O errors, size-limit violations, invalid header mutations, and strict charset failures return `Result<_, MailMimeError>` or `Result<_, AdapterError>` rather than throwing unchecked exceptions.
+3. **Hardened resource defaults and strict limits:** `ParserLimits::default()` caps MIME nesting depth at `64` (stopping recursion cleanly rather than PHP's flattened sibling overflow, and configurable up to `256` or higher), raw input size at `64 MiB`, decoded single-part size at `32 MiB`, and cumulative decoded size via `DecodeBudget` at `64 MiB`. `MailMimeService` enables `strict_limits = true` by default so truncated parses return `MailMimeError::LimitExceeded`.
+4. **RFC 5322 punctuation-preserving wire lookup:** Wire header lookups match ASCII case-insensitively with punctuation preserved so non-standard names cannot alias structural MIME headers like `Content-Type` or `Content-Transfer-Encoding`.
+5. **Owned tree parent lookup:** `Part` owns its children without `Rc`/`RefCell` back-pointers so messages are `Send + Sync`; look up a part's parent via `msg.parent_of(part)`.
+6. **Header mutation and wire serialization validation:** `set_raw_header()`, `add_raw_header()`, `Header::to_header_line_checked()`, and rebuilt `to_mime_bytes()` reject invalid RFC 5322 header names, NUL bytes, and bare CR/LF outside valid folding sequences (`\r\n ` or `\r\n\t`), and regenerate collision-free RFC 2046 boundaries when needed.
+7. **Typed `Result` errors:** I/O errors, limit violations, invalid header mutations, and strict charset failures return `Result<_, MailMimeError>` or `Result<_, AdapterError>` rather than throwing unchecked exceptions.

@@ -11,7 +11,8 @@ pub const MAX_FILENAME_BYTES: usize = 255;
 /// - Removes NUL bytes (`\0`) and ASCII control characters (`0x00..=0x1F`, `0x7F`).
 /// - Splits on both Unix (`/`) and Windows (`\`) path separators and keeps only the final
 ///   non-empty component.
-/// - Trims surrounding whitespace.
+/// - Strips Windows drive-letter prefixes (e.g. `C:foo.txt` -> `foo.txt`), surrounding whitespace,
+///   and leading dots (preventing hidden dotfiles like `.htaccess`).
 /// - Rejects empty strings, `.`, and `..` by returning `None`.
 /// - Truncates to [`MAX_FILENAME_BYTES`] on a valid UTF-8 character boundary.
 #[must_use]
@@ -25,22 +26,29 @@ pub fn sanitize_filename(raw: &str) -> Option<String> {
         .collect();
 
     // Take the final non-empty segment across both `/` and `\` separators.
-    let candidate = stripped
+    let mut candidate = stripped
         .split(['/', '\\'])
         .rfind(|seg| !seg.trim().is_empty())?
         .trim();
+
+    // Strip any leading Windows drive-letter prefix like `C:` or `C:file.txt`.
+    if candidate.len() >= 2
+        && candidate.as_bytes()[0].is_ascii_alphabetic()
+        && candidate.as_bytes()[1] == b':'
+    {
+        candidate = candidate[2..].trim();
+    }
+
+    // Strip leading dots so dotfiles (`.htaccess`, `.env`) and dot-only segments (`...`) cannot
+    // become hidden storage keys.
+    candidate = candidate.trim_start_matches('.').trim();
 
     if candidate.is_empty() || candidate == "." || candidate == ".." {
         return None;
     }
 
-    // Also guard against Windows drive-letter prefixes like `C:` standing alone.
-    if candidate.len() == 2 && candidate.as_bytes()[0].is_ascii_alphabetic() && candidate.ends_with(':') {
-        return None;
-    }
-
     let truncated = truncate_utf8(candidate, MAX_FILENAME_BYTES);
-    let final_name = truncated.trim();
+    let final_name = truncated.trim_start_matches('.').trim();
     if final_name.is_empty() || final_name == "." || final_name == ".." {
         return None;
     }

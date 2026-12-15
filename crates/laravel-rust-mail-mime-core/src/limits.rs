@@ -168,6 +168,11 @@ pub struct ParserConfig {
     /// When true, decoding content from an unsupported charset returns
     /// [`crate::MailMimeError::UnsupportedCharset`] instead of falling back to lossy UTF-8.
     pub throw_on_unsupported_charset: bool,
+    /// When true, hitting any parser resource budget (nesting depth, part count, header count,
+    /// header size, or header token budget) fails parsing with
+    /// [`crate::MailMimeError::LimitExceeded`] instead of returning a truncated tree with
+    /// diagnostics. Defaults to `false` in core to match PHP, and `true` in the Laravel adapter.
+    pub strict_limits: bool,
     /// Resource limits enforced during parsing and decoding.
     pub limits: ParserLimits,
 }
@@ -177,6 +182,7 @@ impl Default for ParserConfig {
         Self {
             fallback_charset: DEFAULT_FALLBACK_CHARSET.to_owned(),
             throw_on_unsupported_charset: false,
+            strict_limits: false,
             limits: ParserLimits::default(),
         }
     }
@@ -187,6 +193,13 @@ impl ParserConfig {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Creates a security-strict configuration where exceeding any parser resource limit fails
+    /// parsing with [`crate::MailMimeError::LimitExceeded`].
+    #[must_use]
+    pub fn strict() -> Self {
+        Self::default().with_strict_limits(true)
     }
 
     /// Overrides the fallback charset for text parts that omit a `charset` parameter.
@@ -202,6 +215,14 @@ impl ParserConfig {
     #[must_use]
     pub const fn with_throw_on_unsupported_charset(mut self, enabled: bool) -> Self {
         self.throw_on_unsupported_charset = enabled;
+        self
+    }
+
+    /// Configures whether parser resource limits fail parsing with an error instead of returning
+    /// a truncated tree with diagnostics.
+    #[must_use]
+    pub const fn with_strict_limits(mut self, enabled: bool) -> Self {
+        self.strict_limits = enabled;
         self
     }
 
@@ -289,5 +310,53 @@ impl HeaderBudget {
     /// Consumes `count` headers from the budget, saturating at zero.
     pub fn consume_headers(&mut self, count: usize) {
         self.remaining_headers = self.remaining_headers.saturating_sub(count);
+    }
+}
+
+/// Cumulative decoded-byte budget for reading multiple parts from a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodeBudget {
+    max_total_bytes: usize,
+    remaining_bytes: usize,
+}
+
+impl DecodeBudget {
+    /// Creates a new decode budget capped at `max_total_bytes`.
+    #[must_use]
+    pub const fn new(max_total_bytes: usize) -> Self {
+        Self {
+            max_total_bytes,
+            remaining_bytes: max_total_bytes,
+        }
+    }
+
+    /// Creates a decode budget initialized from [`ParserLimits::max_total_decoded_bytes`].
+    #[must_use]
+    pub const fn from_limits(limits: &ParserLimits) -> Self {
+        Self::new(limits.max_total_decoded_bytes)
+    }
+
+    /// Returns the total configured limit in bytes.
+    #[must_use]
+    pub const fn max_total_bytes(&self) -> usize {
+        self.max_total_bytes
+    }
+
+    /// Returns the remaining byte allowance.
+    #[must_use]
+    pub const fn remaining_bytes(&self) -> usize {
+        self.remaining_bytes
+    }
+
+    /// Charges `bytes` against the budget, returning [`crate::MailMimeError::DecodedSizeExceeded`]
+    /// if the cumulative total would exceed [`Self::max_total_bytes`].
+    pub fn charge(&mut self, bytes: usize) -> Result<(), crate::MailMimeError> {
+        if bytes > self.remaining_bytes {
+            return Err(crate::MailMimeError::DecodedSizeExceeded {
+                limit: self.max_total_bytes,
+            });
+        }
+        self.remaining_bytes -= bytes;
+        Ok(())
     }
 }

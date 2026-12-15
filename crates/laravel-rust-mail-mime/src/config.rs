@@ -34,6 +34,10 @@ fn read_throw_unsupported_charset(env: &Env) -> Option<bool> {
     read_bool_env(env, "MAIL_MIME_THROW_UNSUPPORTED_CHARSET")
 }
 
+fn read_strict_limits(env: &Env) -> Option<bool> {
+    read_bool_env(env, "MAIL_MIME_STRICT_LIMITS")
+}
+
 fn default_max_input_bytes() -> usize {
     ParserLimits::default().max_input_bytes
 }
@@ -85,6 +89,12 @@ pub struct MailMimeConfig {
     /// (`MAIL_MIME_THROW_UNSUPPORTED_CHARSET`, default `false`).
     #[env(with = read_throw_unsupported_charset, default = false)]
     pub throw_on_unsupported_charset: bool,
+
+    /// Whether hitting parser resource limits (nesting depth, part count, header count/size/tokens,
+    /// or ambiguous duplicate structural headers) fails parsing with an error instead of returning
+    /// a truncated message tree (`MAIL_MIME_STRICT_LIMITS`, default `true`).
+    #[env(with = read_strict_limits, default = true)]
+    pub strict_limits: bool,
 
     /// Maximum raw email size accepted from requests or storage (`MAIL_MIME_MAX_INPUT_BYTES`,
     /// default `64 MiB`).
@@ -164,6 +174,11 @@ impl MailMimeConfig {
                 "max_total_decoded_bytes must be >= max_decoded_part_bytes",
             ));
         }
+        if let Some(ref disk_name) = self.disk
+            && disk_name.trim().is_empty()
+        {
+            return Err(ConfigError::new("disk name must not be empty when set"));
+        }
         Ok(())
     }
 
@@ -182,6 +197,7 @@ impl MailMimeConfig {
         ParserConfig::new()
             .with_fallback_charset(self.fallback_charset.clone())
             .with_throw_on_unsupported_charset(self.throw_on_unsupported_charset)
+            .with_strict_limits(self.strict_limits)
             .with_limits(limits)
     }
 }

@@ -65,14 +65,25 @@ pub fn decode_encoded_words(input: &str) -> String {
 
 /// Attempts to parse a single RFC 2047 encoded word starting at byte index `start`.
 ///
+/// Scans strictly until the first ASCII whitespace or `?=` terminator so malformed `=?`
+/// sequences never trigger quadratic scans across the rest of the header.
+///
 /// Returns `Some((decoded_utf8, next_byte_index))` if valid.
 fn try_decode_one(input: &str, start: usize) -> Option<(String, usize)> {
     let rest = input.get(start..)?;
     let after_prefix = rest.strip_prefix("=?")?;
+    let bytes = after_prefix.as_bytes();
 
-    let q1 = after_prefix.find('?')?;
-    let charset_raw = &after_prefix[..q1];
-    if charset_raw.is_empty() || charset_raw.bytes().any(|b| b.is_ascii_whitespace()) {
+    // Limit scan to the current non-whitespace token (strictly linear overall).
+    let token_end = bytes
+        .iter()
+        .position(u8::is_ascii_whitespace)
+        .unwrap_or(bytes.len());
+    let token = &after_prefix[..token_end];
+
+    let q1 = token.find('?')?;
+    let charset_raw = &token[..q1];
+    if charset_raw.is_empty() {
         return None;
     }
     // Strip optional RFC 2231 language tag (`charset*lang`).
@@ -81,7 +92,7 @@ fn try_decode_one(input: &str, start: usize) -> Option<(String, usize)> {
         return None;
     }
 
-    let after_q1 = after_prefix.get(q1 + 1..)?;
+    let after_q1 = token.get(q1 + 1..)?;
     let q2 = after_q1.find('?')?;
     let enc_str = &after_q1[..q2];
     if enc_str.len() != 1 {
@@ -95,9 +106,6 @@ fn try_decode_one(input: &str, start: usize) -> Option<(String, usize)> {
     let after_q2 = after_q1.get(q2 + 1..)?;
     let end_rel = after_q2.find("?=")?;
     let payload = &after_q2[..end_rel];
-    if payload.bytes().any(|b| b.is_ascii_whitespace()) {
-        return None;
-    }
 
     let raw_bytes = match encoding {
         b'B' => decode_base64_bounded(payload.as_bytes(), MAX_DECODED_HEADER_BYTES).ok()?,
@@ -156,7 +164,11 @@ fn decode_header_bytes(bytes: &[u8], charset: &str) -> String {
     }
 
     decode_to_utf8_bounded(bytes, charset, MAX_DECODED_HEADER_BYTES, false)
-        .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned())
+        .or_else(|_| {
+            let cap = bytes.len().min(MAX_DECODED_HEADER_BYTES / 3);
+            decode_to_utf8_bounded(&bytes[..cap], "UTF-8", MAX_DECODED_HEADER_BYTES, false)
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

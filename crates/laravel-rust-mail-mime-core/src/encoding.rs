@@ -322,9 +322,25 @@ const fn uu_char(b: u8) -> u8 {
 }
 
 /// Encodes bytes into a UUEncoded block including `begin <mode> <filename>` and `end`.
+///
+/// Replaces any NUL or ASCII control characters (including CR/LF) in `filename` with spaces so
+/// the `begin` line cannot inject additional lines.
 #[must_use]
 pub fn encode_uuencode(input: &[u8], mode: u32, filename: &str) -> String {
-    let mut out = format!("begin {mode:03o} {filename}\r\n");
+    let safe_name: String = filename
+        .chars()
+        .map(|c| {
+            let cp = c as u32;
+            if cp < 0x20 || cp == 0x7F { ' ' } else { c }
+        })
+        .collect();
+    let trimmed = safe_name.trim();
+    let wire_name = if trimmed.is_empty() {
+        "attachment.bin"
+    } else {
+        trimmed
+    };
+    let mut out = format!("begin {mode:03} {wire_name}\r\n");
     for chunk in input.chunks(45) {
         out.push(char::from(uu_encode_byte(chunk.len() as u8)));
         for group in chunk.chunks(3) {
@@ -383,7 +399,8 @@ mod tests {
 
     #[test]
     fn uuencode_roundtrip() {
-        let encoded = encode_uuencode(b"hello world\n", 0o644, "hello.txt");
+        let encoded = encode_uuencode(b"hello world\n", 644, "hello.txt");
+        assert!(encoded.starts_with("begin 644 hello.txt\r\n"));
         let body: String = encoded
             .lines()
             .skip(1)

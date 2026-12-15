@@ -3,7 +3,7 @@
 //! Provenance: ported from `zbateson/mail-mime-parser` 4.0.9 (`ParameterHeader`,
 //! `ParameterPart`, `SplitParameterPart`, `ParameterConsumerService`), BSD-2-Clause.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::charset::decode_to_utf8_bounded;
 use crate::encoding::decode_hex;
@@ -79,6 +79,7 @@ pub fn parse_parameter_header(uncommented: &str) -> ParsedParameterHeader {
     let raw_segments = split_semicolons(uncommented);
     let mut value: Option<String> = None;
     let mut ordered_keys: Vec<String> = Vec::new();
+    let mut seen_keys: HashSet<String> = HashSet::new();
     let mut simple_params: BTreeMap<String, (String, String)> = BTreeMap::new();
     let mut continuations: BTreeMap<String, (String, Vec<ContinuationChunk>)> = BTreeMap::new();
 
@@ -98,7 +99,7 @@ pub fn parse_parameter_header(uncommented: &str) -> ParsedParameterHeader {
             // Check RFC 2231 suffix: `name*`, `name*0`, `name*0*`.
             if let Some((base_name, cont_idx, is_extended)) = parse_rfc2231_key(name_trim) {
                 let lower = base_name.to_ascii_lowercase();
-                if !ordered_keys.contains(&lower) {
+                if seen_keys.insert(lower.clone()) {
                     ordered_keys.push(lower.clone());
                 }
                 let unquoted = unquote_param_value(val_trim);
@@ -118,7 +119,7 @@ pub fn parse_parameter_header(uncommented: &str) -> ParsedParameterHeader {
                     // Matches PHP `ParameterHeader` on DKIM-Signature (`v=1; ...` -> value = "1").
                     value = Some(decoded.clone());
                 }
-                if !ordered_keys.contains(&lower) {
+                if seen_keys.insert(lower.clone()) {
                     ordered_keys.push(lower.clone());
                 }
                 simple_params.insert(lower, (name_trim.to_owned(), decoded));
@@ -195,9 +196,18 @@ fn assemble_rfc2231_chunks(chunks: &[ContinuationChunk]) -> String {
 
     if let Some(cs) = charset {
         decode_to_utf8_bounded(&raw_bytes, &cs, MAX_PARAM_BYTES, false)
-            .unwrap_or_else(|_| String::from_utf8_lossy(&raw_bytes).into_owned())
+            .or_else(|_| {
+                let cap = raw_bytes.len().min(MAX_PARAM_BYTES / 3);
+                decode_to_utf8_bounded(&raw_bytes[..cap], "UTF-8", MAX_PARAM_BYTES, false)
+            })
+            .unwrap_or_default()
     } else {
-        String::from_utf8_lossy(&raw_bytes).into_owned()
+        decode_to_utf8_bounded(&raw_bytes, "UTF-8", MAX_PARAM_BYTES, false)
+            .or_else(|_| {
+                let cap = raw_bytes.len().min(MAX_PARAM_BYTES / 3);
+                decode_to_utf8_bounded(&raw_bytes[..cap], "UTF-8", MAX_PARAM_BYTES, false)
+            })
+            .unwrap_or_default()
     }
 }
 

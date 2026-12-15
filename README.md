@@ -75,17 +75,24 @@ Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/larav
 ## Differences from PHP
 
 - **Attachment filename sanitisation (`message.filename_sanitization`):** `Part::filename()` strips
-  path separators (`/` and `\`), NUL bytes, and ASCII control characters, and rejects `.` and `..`
-  by returning `None`. Call `Part::raw_filename()` when you explicitly need the unmodified header
-  parameter value.
+  path separators (`/` and `\`), Windows drive prefixes, leading dots (`.htaccess` -> `htaccess`),
+  NUL bytes, and ASCII control characters, and rejects `.` and `..` by returning `None`. Call
+  `Part::raw_filename()` when you explicitly need the unmodified header parameter value.
 - **Typed configuration instead of PHP-DI (`parser.di_plugins`):** `MailMimeParser` is configured
   with explicit `ParserConfig` and `ParserLimits` structs rather than a runtime PHP-DI container or
   Composer plugin auto-discovery.
-- **Hardened resource defaults:** `ParserLimits` defaults to a maximum MIME nesting depth of `64`
-  (configurable up to upstream's `256` or higher) and bounds raw input size (`64 MiB`) and decoded
-  part size (`32 MiB`) during transfer-encoding and charset decoding.
-- **Header mutation validation:** `set_raw_header()` and `add_raw_header()` reject invalid RFC 5322
-  header names and bare CR/LF sequences that are not valid header folding (`\r\n ` or `\r\n\t`).
+- **Hardened resource defaults and strict mode:** `ParserLimits` defaults to a maximum MIME nesting
+  depth of `64` (stopping recursion cleanly instead of PHP's flattened sibling overflow, and
+  configurable up to `256` or higher), raw input size of `64 MiB`, decoded part size of `32 MiB`,
+  and cumulative decoded budget of `64 MiB`. `MailMimeService` enables `strict_limits = true` by
+  default so truncated parses fail with `MailMimeError::LimitExceeded`.
+- **RFC 5322 punctuation-preserving header lookup & mutation validation:** Wire header lookup uses
+  ASCII case-insensitive equality with punctuation preserved so non-standard names cannot alias
+  structural MIME headers. `set_raw_header()`, `add_raw_header()`, and rebuilt serialization
+  reject invalid RFC 5322 header names and bare CR/LF or NUL bytes.
+- **Owned tree parent lookup:** `Part` owns its children without `Rc` back-pointers so messages
+  remain `Send + Sync`; look up a part's parent via `message.parent_of(part)` or
+  `part.parent_of(descendant)`.
 
 ## Installation and configuration
 
@@ -101,7 +108,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-mail-mime/blob/main
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-28 tests · 88 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
+40 tests · 88 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
@@ -119,7 +126,12 @@ sure, open an issue first.
 
 ## Credits
 
-Based on [zbateson/mail-mime-parser](https://github.com/zbateson/mail-mime-parser). Its licence notice is in [NOTICE](NOTICE).
+Translated from [zbateson/mail-mime-parser](https://github.com/zbateson/mail-mime-parser) v4.0.9,
+together with [zbateson/mb-wrapper](https://github.com/zbateson/mb-wrapper) 3.0.1 and
+[zbateson/stream-decorators](https://github.com/zbateson/stream-decorators) 3.0.2 (BSD-2-Clause).
+Because the Rust crates translate upstream PHP logic, the translated code is governed by
+BSD-2-Clause alongside our MIT licence; full copyright notices and licence text are in
+[NOTICE](NOTICE) and [LICENSES/BSD-2-Clause.txt](LICENSES/BSD-2-Clause.txt).
 
 ## Status and licence
 

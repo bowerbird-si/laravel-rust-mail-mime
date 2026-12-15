@@ -181,10 +181,14 @@ fn parse_hms(s: &str) -> Option<(u32, u32, u32)> {
 
 fn parse_timezone(tz: &str) -> Option<i32> {
     let s = tz.trim();
-    if s.len() == 5 && (s.starts_with('+') || s.starts_with('-')) {
-        let sign = if s.starts_with('-') { -1 } else { 1 };
-        let hours: i32 = s[1..3].parse().ok()?;
-        let mins: i32 = s[3..5].parse().ok()?;
+    let bytes = s.as_bytes();
+    if bytes.len() == 5
+        && (bytes[0] == b'+' || bytes[0] == b'-')
+        && bytes[1..5].iter().all(u8::is_ascii_digit)
+    {
+        let sign = if bytes[0] == b'-' { -1 } else { 1 };
+        let hours = i32::from(bytes[1] - b'0') * 10 + i32::from(bytes[2] - b'0');
+        let mins = i32::from(bytes[3] - b'0') * 10 + i32::from(bytes[4] - b'0');
         if hours > 23 || mins > 59 {
             return None;
         }

@@ -46,11 +46,11 @@ pub use crate::header::date::DateTime;
 pub use crate::header::parameter::{Parameter, ParsedParameterHeader};
 pub use crate::header::received::ParsedReceivedHeader;
 pub use crate::header::{
-    Header, HeaderConsts, HeaderData, HeaderKind, normalize_header_name, validate_header_name,
+    Header, HeaderConsts, HeaderData, HeaderKind, HeaderPart, normalize_header_name, validate_header_name,
     validate_header_value,
 };
 pub use crate::limits::{
-    DEFAULT_CHARSET, DEFAULT_FALLBACK_CHARSET, HeaderBudget, ParserConfig, ParserLimits,
+    DEFAULT_CHARSET, DEFAULT_FALLBACK_CHARSET, DecodeBudget, HeaderBudget, ParserConfig, ParserLimits,
 };
 pub use crate::message::Message;
 pub use crate::parser::MailMimeParser;

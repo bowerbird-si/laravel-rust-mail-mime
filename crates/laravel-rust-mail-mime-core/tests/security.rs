@@ -3,8 +3,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use laravel_rust_mail_mime_core::{
-    DiagnosticLevel, Header, HeaderConsts, HeaderKind, MailMimeError, MailMimeParser, Message, ParserConfig,
-    ParserLimits,
+    DiagnosticLevel, Header, HeaderConsts, HeaderKind, HeaderPart, MailMimeError, MailMimeParser, Message,
+    ParserConfig, ParserLimits, Part, PartFilter, encode_uuencode, sanitize_filename,
 };
 use std::io::Cursor;
 
@@ -209,4 +209,363 @@ fn header_token_budget_and_date_notice_errors() {
     assert!(!msg.has_any_errors(true, DiagnosticLevel::Error));
     assert!(msg.has_any_errors(true, DiagnosticLevel::Notice));
     assert_eq!(msg.header_as("X-Missing", HeaderKind::Generic, 0), None);
+}
+
+#[test]
+fn non_ascii_timezone_does_not_panic_in_date_or_received() {
+    // "+éa" is 4 bytes; "+éab" is 5 bytes with a multi-byte UTF-8 char spanning byte 1..3.
+    let date_hdr = Header::parse("Date", "Tue, 15 Dec 2026 10:00:00 +éab", &ParserLimits::default());
+    assert_eq!(date_hdr.date_time(), None);
+    assert!(date_hdr.has_errors(DiagnosticLevel::Notice));
+
+    let rec_hdr = Header::parse(
+        "Received",
+        "from a.example.test by b.example.test; Tue, 15 Dec 2026 10:00:00 +éab",
+        &ParserLimits::default(),
+    );
+    assert_eq!(rec_hdr.date_time(), None);
+}
+
+#[test]
+fn strict_limits_reject_truncated_messages_and_lenient_never_forwards_uninspected_parts() {
+    let raw = "From: alice@example.com\r\n\
+               MIME-Version: 1.0\r\n\
+               Content-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n\
+               --b1\r\n\
+               Content-Type: text/plain\r\n\r\n\
+               visible-part\r\n\
+               --b1\r\n\
+               Content-Type: application/octet-stream\r\n\
+               Content-Disposition: attachment; filename=\"hidden.bin\"\r\n\r\n\
+               UNINSPECTED-SECRET-PAYLOAD\r\n\
+               --b1--\r\n";
+
+    let tight_limits = ParserLimits::new().with_max_part_count(1);
+
+    // Strict mode rejects incomplete inspection.
+    let strict = MailMimeParser::with_config(ParserConfig::strict().with_limits(tight_limits.clone()));
+    assert!(matches!(
+        strict.parse_str(raw),
+        Err(MailMimeError::LimitExceeded { .. })
+    ));
+
+    // Lenient mode marks truncated and serializes ONLY the inspected tree (never forwarding the
+    // uninspected second part), while archival original_bytes() remains explicit.
+    let lenient = MailMimeParser::with_config(ParserConfig::new().with_limits(tight_limits));
+    let msg = lenient.parse_str(raw).expect("lenient parse");
+    assert!(msg.is_truncated());
+    assert_eq!(msg.child_count(), 1);
+    let serialized = msg.to_mime_string().expect("serialize inspected tree");
+    assert!(serialized.contains("visible-part"));
+    assert!(!serialized.contains("UNINSPECTED-SECRET-PAYLOAD"));
+    assert!(msg.original_bytes().is_some_and(|b| b == raw.as_bytes()));
+}
+
+#[test]
+fn header_token_size_continuation_and_comment_depth_budgets() {
+    // Dense delimiter-separated parameters without spaces still consume lexical tokens.
+    let dense = (0..30)
+        .map(|i| format!("k{i}=v{i}"))
+        .collect::<Vec<_>>()
+        .join(";");
+    let tight = ParserLimits::new().with_max_header_token_count(20);
+    let hdr = Header::parse_as(
+        "Content-Type",
+        format!("text/plain;{dense}"),
+        HeaderKind::Parameter,
+        &tight,
+    );
+    assert!(hdr.has_errors(DiagnosticLevel::Error));
+
+    // Standalone Header::parse_as enforces max_header_size_bytes.
+    let byte_capped = ParserLimits::new().with_max_header_size_bytes(32);
+    let big_hdr = Header::parse("X-Huge", "a".repeat(128), &byte_capped);
+    assert!(big_hdr.has_errors(DiagnosticLevel::Error));
+
+    // Folded continuation lines count against header token budget and do not expose unbudgeted
+    // trailing headers.
+    let folded_msg =
+        format!("From: alice@example.com\r\nX-Fold: a=1\r\n ;{dense}\r\nX-After: should-drop\r\n\r\nBody");
+    let strict = MailMimeParser::with_config(ParserConfig::strict().with_limits(tight.clone()));
+    assert!(matches!(
+        strict.parse_str(&folded_msg),
+        Err(MailMimeError::LimitExceeded { .. })
+    ));
+    let lenient = MailMimeParser::with_config(ParserConfig::new().with_limits(tight));
+    let msg = lenient.parse_str(&folded_msg).expect("lenient folded");
+    assert!(msg.is_truncated());
+    assert_eq!(msg.header("X-After", 0), None);
+
+    // Excessive comment nesting emits a Warning diagnostic.
+    let deep_comments = format!("{}{}{}", "(".repeat(10), "deep", ")".repeat(10));
+    let comment_limits = ParserLimits::new().with_max_comment_depth(4);
+    let chdr = Header::parse("X-Comment", deep_comments, &comment_limits);
+    assert!(chdr.has_errors(DiagnosticLevel::Warning));
+}
+
+#[test]
+fn parameter_and_encoded_word_parsers_scale_linearly() {
+    // 1,500 distinct parameters should parse quickly without O(n^2) key scanning.
+    let many_params = (0..1500)
+        .map(|i| format!("p{i}=v{i}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let hdr = Header::parse(
+        "Content-Type",
+        format!("text/plain; {many_params}"),
+        &ParserLimits::default(),
+    );
+    assert_eq!(hdr.parameters().len(), 1500);
+
+    // Many unmatched `=?UTF-8?Q?` prefixes without closing `?=` should not go quadratic.
+    let hostile_ew = "=?UTF-8?Q?abc ".repeat(2000);
+    let subj = Header::parse("Subject", hostile_ew, &ParserLimits::default());
+    assert!(subj.value().is_some());
+}
+
+#[test]
+fn edited_multipart_validates_boundary_and_avoids_payload_collision() {
+    let raw = "From: alice@example.com\r\n\
+               MIME-Version: 1.0\r\n\
+               Content-Type: multipart/mixed; boundary=\"mix-1\"\r\n\r\n\
+               --mix-1\r\n\
+               Content-Type: text/plain; charset=UTF-8\r\n\r\n\
+               Original text\r\n\
+               --mix-1--\r\n";
+
+    let mut msg = MailMimeParser::new().parse_str(raw).expect("parse");
+    // Attach a payload that literally contains the existing `--mix-1` boundary marker!
+    msg.add_attachment_part(
+        b"sneaky\r\n--mix-1\r\nContent-Type: text/html\r\n\r\n<h1>injected</h1>\r\n--mix-1--".to_vec(),
+        "text/plain",
+        Some("tricky.txt"),
+        "attachment",
+        "7bit",
+    )
+    .expect("add attachment");
+
+    let serialized = msg.to_mime_bytes().expect("serialize");
+    let reparsed = MailMimeParser::new().parse_bytes(&serialized).expect("reparse");
+    assert_eq!(reparsed.child_count(), 2);
+    assert_eq!(reparsed.attachment_count(), 1);
+    let att_bytes = reparsed
+        .attachment_part(0)
+        .expect("att")
+        .binary_content()
+        .expect("decode")
+        .expect("some");
+    assert!(att_bytes.starts_with(b"sneaky\r\n--mix-1\r\n"));
+    // Boundary must have been regenerated away from `mix-1`.
+    assert_ne!(
+        reparsed
+            .header_parameter(HeaderConsts::CONTENT_TYPE, "boundary")
+            .as_deref(),
+        Some("mix-1")
+    );
+}
+
+#[test]
+fn punctuation_variants_cannot_alias_structural_headers_and_duplicates_are_detected() {
+    let raw_alias = "From: alice@example.com\r\n\
+                     MIME-Version: 1.0\r\n\
+                     Content_Type: text/html\r\n\
+                     Content--Transfer-Encoding: base64\r\n\r\n\
+                     SGVsbG8=\r\n";
+    let msg = MailMimeParser::new().parse_str(raw_alias).expect("parse alias");
+    // Must NOT treat `Content_Type` as `Content-Type` or `Content--Transfer-Encoding` as CTE.
+    assert_eq!(msg.content_type(), "text/plain");
+    assert_eq!(msg.root().content_transfer_encoding().as_deref(), Some("7bit"));
+    assert_eq!(
+        msg.text_content(0).expect("text").as_deref(),
+        Some("SGVsbG8=\r\n")
+    );
+
+    let raw_dup = "From: alice@example.com\r\n\
+                   MIME-Version: 1.0\r\n\
+                   Content-Type: text/plain\r\n\
+                   Content-Type: text/html\r\n\r\n\
+                   Hello\r\n";
+    let lenient = MailMimeParser::new().parse_str(raw_dup).expect("lenient dup");
+    assert!(lenient.has_any_errors(false, DiagnosticLevel::Warning));
+
+    let strict = MailMimeParser::with_config(ParserConfig::strict());
+    assert!(matches!(
+        strict.parse_str(raw_dup),
+        Err(MailMimeError::InvalidMimeValue { .. })
+    ));
+}
+
+#[test]
+fn decoded_byte_limits_non_text_utf8_expansion_and_cumulative_budget() {
+    // 8 invalid UTF-8 bytes expand to 24 bytes of U+FFFD (3x); limit of 10 must fail without
+    // allocating the full expansion.
+    let mut raw =
+        b"From: alice@example.com\r\nMIME-Version: 1.0\r\nContent-Type: application/octet-stream\r\n\r\n"
+            .to_vec();
+    raw.extend_from_slice(&[0xFFu8; 8]);
+    let parser = MailMimeParser::with_config(
+        ParserConfig::new().with_limits(ParserLimits::new().with_max_decoded_part_bytes(10)),
+    );
+    let msg = parser.parse_bytes(&raw).expect("parse");
+    assert!(matches!(
+        msg.root().content(),
+        Err(MailMimeError::DecodedSizeExceeded { limit: 10 })
+    ));
+
+    // Cumulative DecodeBudget across multiple attachments.
+    let multi = "From: alice@example.com\r\n\
+                 MIME-Version: 1.0\r\n\
+                 Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n\
+                 --b\r\n\
+                 Content-Type: application/octet-stream\r\n\
+                 Content-Disposition: attachment; filename=\"a.bin\"\r\n\r\n\
+                 123456\r\n\
+                 --b\r\n\
+                 Content-Type: application/octet-stream\r\n\
+                 Content-Disposition: attachment; filename=\"b.bin\"\r\n\r\n\
+                 789012\r\n\
+                 --b--\r\n";
+    let msg_multi = MailMimeParser::with_config(
+        ParserConfig::new().with_limits(ParserLimits::new().with_max_total_decoded_bytes(10)),
+    )
+    .parse_str(multi)
+    .expect("parse multi");
+    let mut budget = msg_multi.decode_budget();
+    assert!(matches!(
+        msg_multi.decode_all_attachments_bounded(&mut budget),
+        Err(MailMimeError::DecodedSizeExceeded { limit: 10 })
+    ));
+}
+
+#[test]
+fn signed_message_canonical_bytes_and_set_as_multipart_signed_parity() {
+    // Non-UTF-8 bytes in a signed entity must survive canonical CRLF normalization intact.
+    let mut raw = b"From: alice@example.com\r\n\
+                    MIME-Version: 1.0\r\n\
+                    Content-Type: multipart/signed; protocol=\"application/pgp-signature\"; micalg=pgp-sha256; boundary=\"sig\"\r\n\n\
+                    --sig\n\
+                    Content-Type: text/plain; charset=ISO-8859-1\n\n\
+                    Caf\xe9\x80\xff\n\
+                    --sig\n\
+                    Content-Type: application/pgp-signature\n\n\
+                    SIGDATA\n\
+                    --sig--\n"
+        .to_vec();
+    let msg = MailMimeParser::new().parse_bytes(&raw).expect("parse signed");
+    let canonical = msg
+        .signed_message_canonical_bytes()
+        .expect("canonical")
+        .expect("some");
+    assert_eq!(
+        canonical,
+        b"Content-Type: text/plain; charset=ISO-8859-1\r\n\r\nCaf\xe9\x80\xff"
+    );
+    raw.clear();
+
+    // set_as_multipart_signed on an 8bit text message initializes `"Empty"` signature and converts
+    // 8bit text to quoted-printable without losing bytes.
+    let raw_8bit = "From: alice@example.com\r\n\
+                    MIME-Version: 1.0\r\n\
+                    Content-Type: text/plain; charset=UTF-8\r\n\
+                    Content-Transfer-Encoding: 8bit\r\n\r\n\
+                    Café 8bit body";
+    let mut msg_8bit = MailMimeParser::new().parse_str(raw_8bit).expect("parse 8bit");
+    msg_8bit
+        .set_as_multipart_signed("pgp-sha256", "application/pgp-signature")
+        .expect("sign");
+    let sig_placeholder = msg_8bit
+        .signature_part()
+        .expect("sig part")
+        .content()
+        .expect("sig content");
+    assert_eq!(sig_placeholder.as_deref(), Some("Empty"));
+    let signed_child = msg_8bit.child(0).expect("signed child");
+    assert_eq!(
+        signed_child.content_transfer_encoding().as_deref(),
+        Some("quoted-printable")
+    );
+    let reparsed = MailMimeParser::new()
+        .parse_bytes(&msg_8bit.to_mime_bytes().expect("ser"))
+        .expect("reparse signed");
+    assert_eq!(
+        reparsed.text_content(0).expect("text").as_deref().map(str::trim),
+        Some("Café 8bit body")
+    );
+}
+
+#[test]
+fn wire_output_validation_and_dotfile_filename_sanitisation() {
+    let bad_hdr = Header::parse("X-Test", "ok\r\nBcc: evil@example.test", &ParserLimits::default());
+    assert!(bad_hdr.to_header_line_checked().is_err());
+
+    let uu = Part::new_uuencoded(
+        Some("a.bin\r\nend\r\nbegin 644 evil.sh".to_owned()),
+        Some(644),
+        ParserConfig::default(),
+    );
+    let wire = String::from_utf8(uu.to_mime_bytes().expect("uu wire")).expect("utf8");
+    let begin_line = wire.lines().next().expect("begin line");
+    assert!(begin_line.starts_with("begin 644 "));
+    assert!(!begin_line.contains('\r'));
+    assert_eq!(wire.lines().filter(|l| l.starts_with("begin ")).count(), 1);
+    assert_eq!(wire.lines().filter(|l| l.trim() == "end").count(), 1);
+
+    let encoded_uu = encode_uuencode(b"hi", 644, "x\0\r\ny");
+    assert_eq!(encoded_uu.lines().next(), Some("begin 644 x   y"));
+
+    assert_eq!(sanitize_filename(".htaccess").as_deref(), Some("htaccess"));
+    assert_eq!(sanitize_filename("..."), None);
+    assert_eq!(sanitize_filename("C:secret.txt").as_deref(), Some("secret.txt"));
+    assert_eq!(sanitize_filename("C:"), None);
+}
+
+#[test]
+fn header_parts_parent_lookup_stream_attach_and_descendant_remove() {
+    let hdr = Header::parse("X-Note", "Hello (comment one) world", &ParserLimits::default());
+    assert_eq!(hdr.parts(), vec![HeaderPart::Literal("Hello world".to_owned())]);
+    assert_eq!(
+        hdr.all_parts(),
+        vec![
+            HeaderPart::Literal("Hello world".to_owned()),
+            HeaderPart::Comment("comment one".to_owned()),
+        ]
+    );
+
+    let raw = "From: alice@example.com\r\n\
+               MIME-Version: 1.0\r\n\
+               Content-Type: multipart/mixed; boundary=\"outer\"\r\n\r\n\
+               --outer\r\n\
+               Content-Type: multipart/alternative; boundary=\"inner\"\r\n\r\n\
+               --inner\r\n\
+               Content-Type: text/plain\r\n\r\n\
+               Plain\r\n\
+               --inner\r\n\
+               Content-Type: text/html\r\n\r\n\
+               <p>Html</p>\r\n\
+               --inner--\r\n\
+               --outer--\r\n";
+    let mut msg = MailMimeParser::new().parse_str(raw).expect("parse");
+    let html = msg.html_part(0).expect("html");
+    let parent = msg.parent_of(html).expect("parent of html");
+    assert_eq!(parent.content_type(), "multipart/alternative");
+    assert!(msg.parent_of(msg.root()).is_none());
+
+    // Bounded reader attachment.
+    let mut leaf = Part::new_mime_with_config(
+        ParserConfig::new().with_limits(ParserLimits::new().with_max_decoded_part_bytes(8)),
+    );
+    leaf.attach_content_reader(Cursor::new(b"12345"), "UTF-8")
+        .expect("attach 5 bytes");
+    assert_eq!(leaf.content().expect("content").as_deref(), Some("12345"));
+    assert!(matches!(
+        leaf.attach_content_reader(Cursor::new(b"1234567890"), "UTF-8"),
+        Err(MailMimeError::DecodedSizeExceeded { limit: 8 })
+    ));
+
+    // Descendant removal via remove_first_part.
+    let removed = msg
+        .root_mut()
+        .remove_first_part(PartFilter::from_content_type("text/html"));
+    assert!(removed.is_some());
+    assert_eq!(msg.html_part_count(), 0);
 }

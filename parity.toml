@@ -89,6 +89,8 @@ tests = [
   "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
   "crates/laravel-rust-mail-mime-core/tests/security.rs::bounds_deeply_nested_multiparts_without_stack_overflow",
   "crates/laravel-rust-mail-mime-core/tests/security.rs::bounds_decoded_size_for_base64_qp_and_charset_expansion",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::strict_limits_reject_truncated_messages_and_lenient_never_forwards_uninspected_parts",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::header_token_size_continuation_and_comment_depth_budgets",
   "conformance/cases/messages.json#msg-limits-max-depth",
   "conformance/cases/messages.json#msg-limits-max-parts",
   "conformance/cases/messages.json#msg-limits-max-headers",
@@ -131,6 +133,7 @@ status = "covered"
 core = true
 tests = [
   "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::header_parts_parent_lookup_stream_attach_and_descendant_remove",
   "conformance/cases/headers.json#header-generic-basic",
   "conformance/cases/headers.json#header-generic-comments-nested",
   "conformance/cases/headers.json#header-generic-quoted-string",
@@ -329,6 +332,7 @@ core = true
 tests = [
   "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
   "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_editing",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::signed_message_canonical_bytes_and_set_as_multipart_signed_parity",
   "conformance/cases/messages.json#msg-multipart-signed",
   "conformance/cases/editing.json#edit-set-as-multipart-signed",
 ]
@@ -425,11 +429,12 @@ tests = [
 
 [[ability]]
 id = "part.tree_traversal"
-upstream = "IMultiPart::getParent, getPart, getAllParts, getPartCount, getChild, getChildParts, getChildCount, getPartByMimeType, getAllPartsByMimeType, getCountOfPartsByMimeType, getPartByContentId"
+upstream = "IMultiPart::getParent (via parent_of), getPart, getAllParts, getPartCount, getChild, getChildParts, getChildCount, getPartByMimeType, getAllPartsByMimeType, getCountOfPartsByMimeType, getPartByContentId"
 status = "covered"
 core = true
 tests = [
   "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_messages",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::header_parts_parent_lookup_stream_attach_and_descendant_remove",
   "conformance/cases/messages.json#msg-multipart-nested-related-cid",
   "conformance/cases/messages.json#msg-part-filters-and-traversal",
 ]
@@ -499,6 +504,7 @@ status = "covered"
 core = true
 tests = [
   "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_editing",
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::header_parts_parent_lookup_stream_attach_and_descendant_remove",
   "conformance/cases/editing.json#edit-set-and-detach-part-content",
   "conformance/cases/editing.json#edit-add-child-and-remove-part",
   "conformance/cases/editing.json#edit-remove-all-parts-filtered",

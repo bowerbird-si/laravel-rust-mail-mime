@@ -62,6 +62,14 @@ pub enum MailMimeError {
         /// Cause detail.
         detail: String,
     },
+
+    /// A parser resource limit (nesting depth, part count, header count/size, or token budget)
+    /// was exceeded while parsing in strict mode.
+    #[error("parser resource limit exceeded: {detail}")]
+    LimitExceeded {
+        /// Description of the limit that was exceeded.
+        detail: String,
+    },
 }
 
 /// Severity level for non-fatal parsing diagnostics.

@@ -58,19 +58,25 @@ impl ParsedReceivedHeader {
     }
 }
 
-/// Parses a `Received` header value.
+/// Parses a `Received` header value, returning `(parsed, comments, comment_depth_exceeded)`.
 #[must_use]
-pub fn parse_received_header(raw: &str, max_comment_depth: usize) -> (ParsedReceivedHeader, Vec<String>) {
+pub fn parse_received_header(
+    raw: &str,
+    max_comment_depth: usize,
+) -> (ParsedReceivedHeader, Vec<String>, bool) {
     // Split on top-level `;` (outside parens/quotes) into clauses + date.
     let (clauses_part, date_part) = split_received_date(raw);
+    let mut depth_exceeded = false;
     let date_time = date_part.and_then(|d| {
-        let (clean_date, _) = strip_comments_preserve_nested(d, max_comment_depth);
+        let (clean_date, _, exceeded) = strip_comments_preserve_nested(d, max_comment_depth);
+        depth_exceeded |= exceeded;
         parse_rfc5322_date(&clean_date)
     });
 
     // Tokenize `clauses_part` into words and top-level parenthesized comments.
     let mut all_comments = Vec::new();
-    let tokens = tokenize_received(clauses_part, max_comment_depth, &mut all_comments);
+    let (tokens, tok_exceeded) = tokenize_received(clauses_part, max_comment_depth, &mut all_comments);
+    depth_exceeded |= tok_exceeded;
 
     let mut from_name = None;
     let mut from_hostname = None;
@@ -172,6 +178,7 @@ pub fn parse_received_header(raw: &str, max_comment_depth: usize) -> (ParsedRece
             clause_values,
         },
         all_comments,
+        depth_exceeded,
     )
 }
 
@@ -223,8 +230,13 @@ fn split_received_date(raw: &str) -> (&str, Option<&str>) {
     (raw, None)
 }
 
-fn tokenize_received(s: &str, max_comment_depth: usize, all_comments: &mut Vec<String>) -> Vec<RecToken> {
+fn tokenize_received(
+    s: &str,
+    max_comment_depth: usize,
+    all_comments: &mut Vec<String>,
+) -> (Vec<RecToken>, bool) {
     let mut tokens = Vec::new();
+    let mut depth_exceeded = false;
     let chars: Vec<char> = s.chars().collect();
     let len = chars.len();
     let mut i = 0usize;
@@ -236,6 +248,9 @@ fn tokenize_received(s: &str, max_comment_depth: usize, all_comments: &mut Vec<S
         }
         if chars[i] == '(' {
             let mut depth = 1usize;
+            if depth > max_comment_depth {
+                depth_exceeded = true;
+            }
             i += 1;
             let mut buf = String::new();
             while i < len && depth > 0 {
@@ -250,7 +265,9 @@ fn tokenize_received(s: &str, max_comment_depth: usize, all_comments: &mut Vec<S
                 }
                 if c == '(' {
                     depth += 1;
-                    if depth <= max_comment_depth {
+                    if depth > max_comment_depth {
+                        depth_exceeded = true;
+                    } else {
                         buf.push(c);
                     }
                 } else if c == ')' {
@@ -277,7 +294,7 @@ fn tokenize_received(s: &str, max_comment_depth: usize, all_comments: &mut Vec<S
             tokens.push(RecToken::Word(word));
         }
     }
-    tokens
+    (tokens, depth_exceeded)
 }
 
 /// Parses a `ReceivedDomainPart` comment matching PHP's regex:
@@ -369,9 +386,13 @@ fn parse_bracket_addr(s: &str) -> Option<(String, &str)> {
     Some((addr_slice.to_owned(), after))
 }
 
-pub(crate) fn strip_comments_preserve_nested(input: &str, max_comment_depth: usize) -> (String, Vec<String>) {
+pub(crate) fn strip_comments_preserve_nested(
+    input: &str,
+    max_comment_depth: usize,
+) -> (String, Vec<String>, bool) {
     let mut out = String::with_capacity(input.len());
     let mut comments = Vec::new();
+    let mut depth_exceeded = false;
     let chars: Vec<char> = input.chars().collect();
     let len = chars.len();
     let mut i = 0usize;
@@ -398,6 +419,9 @@ pub(crate) fn strip_comments_preserve_nested(input: &str, max_comment_depth: usi
         }
         if c == '(' {
             let mut depth = 1usize;
+            if depth > max_comment_depth {
+                depth_exceeded = true;
+            }
             i += 1;
             let mut comment_buf = String::new();
             while i < len && depth > 0 {
@@ -412,7 +436,9 @@ pub(crate) fn strip_comments_preserve_nested(input: &str, max_comment_depth: usi
                 }
                 if cc == '(' {
                     depth += 1;
-                    if depth <= max_comment_depth {
+                    if depth > max_comment_depth {
+                        depth_exceeded = true;
+                    } else {
                         comment_buf.push(cc);
                     }
                 } else if cc == ')' {
@@ -435,5 +461,5 @@ pub(crate) fn strip_comments_preserve_nested(input: &str, max_comment_depth: usi
         i += 1;
     }
 
-    (out, comments)
+    (out, comments, depth_exceeded)
 }

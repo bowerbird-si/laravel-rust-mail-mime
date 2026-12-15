@@ -136,20 +136,25 @@ impl HeaderKind {
     }
 
     /// Resolves the default [`HeaderKind`] for a header name matching `HeaderFactory`.
+    ///
+    /// Uses ASCII case-insensitive equality with punctuation preserved so non-standard names
+    /// (such as `Content_Type`) cannot alias structural MIME headers.
     #[must_use]
     pub fn for_name(name: &str) -> Self {
-        match normalize_header_name(name).as_str() {
-            "from" | "to" | "cc" | "bcc" | "sender" | "replyto" | "resentfrom" | "resentto" | "resentcc"
-            | "resentbcc" | "resentreplyto" | "returnpath" | "deliveredto" => Self::Address,
-            "date" | "resentdate" | "deliverydate" | "expires" | "expirydate" | "replyby" => Self::Date,
-            "contenttype"
-            | "contentdisposition"
-            | "receivedspf"
-            | "authenticationresults"
-            | "dkimsignature"
+        match name.to_ascii_lowercase().as_str() {
+            "from" | "to" | "cc" | "bcc" | "sender" | "reply-to" | "resent-from" | "resent-to"
+            | "resent-cc" | "resent-bcc" | "resent-reply-to" | "return-path" | "delivered-to" => {
+                Self::Address
+            }
+            "date" | "resent-date" | "delivery-date" | "expires" | "expiry-date" | "reply-by" => Self::Date,
+            "content-type"
+            | "content-disposition"
+            | "received-spf"
+            | "authentication-results"
+            | "dkim-signature"
             | "autocrypt" => Self::Parameter,
             "subject" => Self::Subject,
-            "messageid" | "contentid" | "inreplyto" | "references" => Self::Id,
+            "message-id" | "content-id" | "in-reply-to" | "references" => Self::Id,
             "received" => Self::Received,
             _ => Self::Generic,
         }
@@ -216,6 +221,61 @@ pub fn validate_header_value(name: &str, value: &str) -> Result<(), MailMimeErro
     Ok(())
 }
 
+/// A single parsed element of a header returned by [`Header::parts`] and [`Header::all_parts`].
+///
+/// PHP equivalent: `ZBateson\MailMimeParser\Header\IHeaderPart` (`LiteralPart`, `CommentPart`,
+/// `Token`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HeaderPart {
+    /// Non-comment decoded header content or token.
+    Literal(String),
+    /// Parenthesized RFC 5322 comment content.
+    Comment(String),
+}
+
+impl HeaderPart {
+    /// Returns the string value of this header part.
+    #[must_use]
+    pub fn value(&self) -> &str {
+        match self {
+            Self::Literal(v) | Self::Comment(v) => v.as_str(),
+        }
+    }
+
+    /// Returns true if this part is a parenthesized comment.
+    #[must_use]
+    pub const fn is_comment(&self) -> bool {
+        matches!(self, Self::Comment(_))
+    }
+}
+
+/// Counts lexical tokens in a raw header value, charging both contiguous words and structural
+/// RFC 5322 delimiters (`, ; = : < > ( ) "`) so dense delimiter-separated headers cannot bypass
+/// token budgets.
+pub(crate) fn count_lexical_tokens(s: &str) -> usize {
+    let mut count = 0usize;
+    let mut in_word = false;
+    for b in s.bytes() {
+        match b {
+            b' ' | b'\t' | b'\r' | b'\n' => {
+                in_word = false;
+            }
+            b',' | b';' | b'=' | b':' | b'<' | b'>' | b'(' | b')' | b'"' => {
+                count = count.saturating_add(1);
+                in_word = false;
+            }
+            _ => {
+                if !in_word {
+                    count = count.saturating_add(1);
+                    in_word = true;
+                }
+            }
+        }
+    }
+    count
+}
+
 /// Parsed typed payload for a [`Header`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HeaderData {
@@ -277,13 +337,12 @@ impl Header {
         let mut errors = ErrorBag::new();
         let max_depth = limits.max_comment_depth;
         let max_tokens = limits.max_header_token_count;
+        let max_bytes = limits.max_header_size_bytes;
 
-        // Enforce token budget loosely on whitespace-delimited tokens so hostile headers can't
-        // trigger excessive work.
-        let approx_tokens = raw_value.split_whitespace().count();
-        if approx_tokens > max_tokens {
+        let raw_len = name.len().saturating_add(raw_value.len());
+        if raw_len > max_bytes {
             errors.push(Diagnostic::new(
-                format!("Header {name:?} exceeded maximum token count ({approx_tokens} > {max_tokens})"),
+                format!("Header {name:?} exceeded maximum byte size ({raw_len} > {max_bytes})"),
                 DiagnosticLevel::Error,
                 name.clone(),
             ));
@@ -302,15 +361,39 @@ impl Header {
             };
         }
 
-        let (comments, data) = match kind {
+        // Enforce lexical token budget across words and structural delimiters so hostile headers
+        // (dense `;`, `,`, `=`, `(` lists without whitespace) cannot trigger excessive allocations.
+        let lexical_tokens = count_lexical_tokens(&raw_value);
+        if lexical_tokens > max_tokens {
+            errors.push(Diagnostic::new(
+                format!("Header {name:?} exceeded maximum token count ({lexical_tokens} > {max_tokens})"),
+                DiagnosticLevel::Error,
+                name.clone(),
+            ));
+            let fallback = if raw_value.is_empty() {
+                None
+            } else {
+                Some(raw_value.clone())
+            };
+            return Self {
+                name,
+                raw_value,
+                kind,
+                comments: Vec::new(),
+                data: HeaderData::Generic(fallback),
+                errors,
+            };
+        }
+
+        let (comments, data, comment_depth_exceeded) = match kind {
             HeaderKind::Subject => {
                 let unfolded = unfold_header_value(&raw_value);
                 let decoded = decode_encoded_words(&unfolded);
                 let val = if decoded.is_empty() { None } else { Some(decoded) };
-                (Vec::new(), HeaderData::Generic(val))
+                (Vec::new(), HeaderData::Generic(val), false)
             }
             HeaderKind::Generic => {
-                let (uncommented, comments) = strip_comments_preserve_nested(&raw_value, max_depth);
+                let (uncommented, comments, exceeded) = strip_comments_preserve_nested(&raw_value, max_depth);
                 let unquoted = unquote_generic(&uncommented);
                 let decoded = decode_encoded_words(&unquoted);
                 let collapsed = collapse_generic_ws(&decoded);
@@ -319,15 +402,15 @@ impl Header {
                 } else {
                     Some(collapsed)
                 };
-                (comments, HeaderData::Generic(val))
+                (comments, HeaderData::Generic(val), exceeded)
             }
             HeaderKind::Address => {
-                let (uncommented, comments) = strip_comments_preserve_nested(&raw_value, max_depth);
+                let (uncommented, comments, exceeded) = strip_comments_preserve_nested(&raw_value, max_depth);
                 let parsed = parse_address_list(&uncommented);
-                (comments, HeaderData::Address(parsed))
+                (comments, HeaderData::Address(parsed), exceeded)
             }
             HeaderKind::Date => {
-                let (uncommented, comments) = strip_comments_preserve_nested(&raw_value, max_depth);
+                let (uncommented, comments, exceeded) = strip_comments_preserve_nested(&raw_value, max_depth);
                 let trimmed = collapse_generic_ws(&uncommented);
                 let dt = parse_rfc5322_date(&trimmed);
                 if dt.is_none() && !trimmed.is_empty() {
@@ -338,23 +421,31 @@ impl Header {
                     ));
                 }
                 let text = if trimmed.is_empty() { None } else { Some(trimmed) };
-                (comments, HeaderData::Date { text, date_time: dt })
+                (comments, HeaderData::Date { text, date_time: dt }, exceeded)
             }
             HeaderKind::Id => {
-                let (uncommented, comments) = strip_comments_preserve_nested(&raw_value, max_depth);
+                let (uncommented, comments, exceeded) = strip_comments_preserve_nested(&raw_value, max_depth);
                 let ids = parse_id_list(&uncommented);
-                (comments, HeaderData::Id(ids))
+                (comments, HeaderData::Id(ids), exceeded)
             }
             HeaderKind::Parameter => {
-                let (uncommented, comments) = strip_comments_preserve_nested(&raw_value, max_depth);
+                let (uncommented, comments, exceeded) = strip_comments_preserve_nested(&raw_value, max_depth);
                 let parsed = parse_parameter_header(&uncommented);
-                (comments, HeaderData::Parameter(parsed))
+                (comments, HeaderData::Parameter(parsed), exceeded)
             }
             HeaderKind::Received => {
-                let (parsed, comments) = parse_received_header(&raw_value, max_depth);
-                (comments, HeaderData::Received(Box::new(parsed)))
+                let (parsed, comments, exceeded) = parse_received_header(&raw_value, max_depth);
+                (comments, HeaderData::Received(Box::new(parsed)), exceeded)
             }
         };
+
+        if comment_depth_exceeded {
+            errors.push(Diagnostic::new(
+                format!("Header {name:?} exceeded maximum comment nesting depth ({max_depth})"),
+                DiagnosticLevel::Warning,
+                name.clone(),
+            ));
+        }
 
         Self {
             name,
@@ -432,12 +523,76 @@ impl Header {
         }
     }
 
-    /// Returns the raw header line `<Name>: <RawValue>`.
+    /// Returns the non-comment parsed parts of this header.
+    ///
+    /// PHP equivalent: `IHeader::getParts()`.
+    #[must_use]
+    pub fn parts(&self) -> Vec<HeaderPart> {
+        let mut out = Vec::new();
+        match &self.data {
+            HeaderData::Generic(Some(v)) => out.push(HeaderPart::Literal(v.clone())),
+            HeaderData::Generic(None) => {}
+            HeaderData::Date { text: Some(t), .. } => out.push(HeaderPart::Literal(t.clone())),
+            HeaderData::Date { text: None, .. } => {}
+            HeaderData::Id(ids) => {
+                for id in ids {
+                    out.push(HeaderPart::Literal(id.clone()));
+                }
+            }
+            HeaderData::Address(addr) => {
+                for a in &addr.addresses {
+                    out.push(HeaderPart::Literal(a.email.clone()));
+                }
+            }
+            HeaderData::Parameter(param) => {
+                if let Some(ref v) = param.value
+                    && !v.is_empty()
+                {
+                    out.push(HeaderPart::Literal(v.clone()));
+                }
+                for p in &param.parameters {
+                    out.push(HeaderPart::Literal(format!("{}={}", p.name, p.value)));
+                }
+            }
+            HeaderData::Received(rec) => {
+                for (k, v) in &rec.clause_values {
+                    out.push(HeaderPart::Literal(format!("{k}={v}")));
+                }
+            }
+        }
+        out
+    }
+
+    /// Returns all parsed parts of this header, including parenthesized comments.
+    ///
+    /// PHP equivalent: `IHeader::getAllParts()`.
+    #[must_use]
+    pub fn all_parts(&self) -> Vec<HeaderPart> {
+        let mut out = self.parts();
+        for c in &self.comments {
+            out.push(HeaderPart::Comment(c.clone()));
+        }
+        out
+    }
+
+    /// Returns the raw archival header line `<Name>: <RawValue>` without re-validating wire
+    /// syntax.
+    ///
+    /// Use [`Self::to_header_line_checked`] when emitting headers onto an outgoing SMTP/MIME wire
+    /// stream.
     ///
     /// PHP equivalent: `IHeader::__toString()`.
     #[must_use]
     pub fn to_header_line(&self) -> String {
         format!("{}: {}", self.name, self.raw_value)
+    }
+
+    /// Validates the header name and raw value against RFC 5322 injection rules (rejecting NUL
+    /// bytes and unescaped bare CR/LF) and returns `<Name>: <RawValue>`.
+    pub fn to_header_line_checked(&self) -> Result<String, MailMimeError> {
+        validate_header_name(&self.name)?;
+        validate_header_value(&self.name, &self.raw_value)?;
+        Ok(format!("{}: {}", self.name, self.raw_value))
     }
 
     /// Returns typed address header data if this header was parsed as [`HeaderKind::Address`].

@@ -8,7 +8,8 @@ use laravel::axum::body::Body;
 use laravel::http::Request;
 use laravel::storage;
 use laravel_rust_mail_mime::{
-    AdapterError, MailMimeConfig, MailMimeError, MailMimeService, MailMimeServiceProvider,
+    AdapterError, MailMimeConfig, MailMimeError, MailMimeParser, MailMimeService, MailMimeServiceProvider,
+    ParserConfig, ParserLimits,
 };
 
 const SAMPLE_MULTIPART: &str = "From: Alice Example <alice@example.com>\r\n\
@@ -31,6 +32,23 @@ Content-Transfer-Encoding: base64\r\n\r\n\
 eCx5CjMsNAo=\r\n\
 --inb-1--\r\n";
 
+const ATTACHED_MULTIPART_EMAIL: &str = "From: Alice Example <alice@example.com>\r\n\
+To: Bob Example <bob@example.test>\r\n\
+Subject: Forwarded bundle\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: multipart/mixed; boundary=\"outer\"\r\n\r\n\
+--outer\r\n\
+Content-Type: text/plain; charset=UTF-8\r\n\r\n\
+Outer body.\r\n\
+--outer\r\n\
+Content-Type: multipart/mixed; boundary=\"inner\"\r\n\
+Content-Disposition: attachment; filename=\".bundle.eml\"\r\n\r\n\
+--inner\r\n\
+Content-Type: text/plain; charset=UTF-8\r\n\r\n\
+Nested attachment payload inside bundle.\r\n\
+--inner--\r\n\
+--outer--\r\n";
+
 fn test_app() -> Application {
     Application::configure()
         .with_providers(|providers| {
@@ -48,6 +66,7 @@ async fn service_provider_boots_and_resolves_singleton() {
     app.boot().await.expect("boot app");
     let service = app.resolve::<MailMimeService>().await;
     assert_eq!(service.config().fallback_charset, "UTF-8");
+    assert!(service.config().strict_limits);
 }
 
 #[tokio::test]
@@ -102,24 +121,32 @@ async fn parses_stored_file_and_stores_sanitised_attachments_to_disk() {
             .await
             .expect("store attachments");
         assert_eq!(stored.len(), 2);
-        // First filename was `../../nested/report.csv` -> sanitised to `report.csv`.
+        // First filename was `../../nested/report.csv` -> sanitised to `report.csv` inside fresh
+        // per-message batch namespace.
         assert_eq!(stored[0].filename, "report.csv");
-        assert_eq!(stored[0].path, "attachments/msg-1/report.csv");
+        assert!(stored[0].path.starts_with("attachments/msg-1/"));
+        assert!(stored[0].path.ends_with("/report.csv"));
         // Second filename collided with `report.csv` -> deduplicated to `report-2.csv`.
         assert_eq!(stored[1].filename, "report-2.csv");
-        assert_eq!(stored[1].path, "attachments/msg-1/report-2.csv");
+        assert!(stored[1].path.starts_with("attachments/msg-1/"));
+        assert!(stored[1].path.ends_with("/report-2.csv"));
 
         let first_bytes = disk.get(&stored[0].path).await.expect("read stored 0");
         assert_eq!(first_bytes.as_ref(), b"a,b\n1,2\n");
         let second_bytes = disk.get(&stored[1].path).await.expect("read stored 1");
         assert_eq!(second_bytes.as_ref(), b"x,y\n3,4\n");
 
-        // Single part helper with custom filename override.
+        // Single part helper with custom filename override + non-overwrite deduplication.
         let one = service
             .store_part(msg.text_part(0).expect("text"), &disk, "bodies", Some("body.txt"))
             .await
             .expect("store part");
         assert_eq!(one.path, "bodies/body.txt");
+        let two = service
+            .store_part(msg.text_part(0).expect("text"), &disk, "bodies", Some("body.txt"))
+            .await
+            .expect("store second part without overwrite");
+        assert_eq!(two.path, "bodies/body-2.txt");
         assert_eq!(
             disk.get("bodies/body.txt").await.expect("read body").as_ref(),
             b"Hello from inbound email."
@@ -129,7 +156,7 @@ async fn parses_stored_file_and_stores_sanitised_attachments_to_disk() {
 }
 
 #[tokio::test]
-async fn rejects_traversal_paths_and_cumulative_decoded_overflow() {
+async fn rejects_traversal_paths_and_leaves_no_partial_writes_on_budget_overflow() {
     let app = test_app();
     app.boot().await.expect("boot app");
 
@@ -147,7 +174,8 @@ async fn rejects_traversal_paths_and_cumulative_decoded_overflow() {
             Err(AdapterError::InvalidStoragePath { .. })
         ));
 
-        // Cumulative decoded size cap across multiple attachments.
+        // Cumulative decoded size cap across multiple attachments (each is 8 bytes, total 16 > 10):
+        // must reject AND leave zero partial files on disk.
         let mut capped_cfg = MailMimeConfig::default();
         capped_cfg.max_decoded_part_bytes = 10;
         capped_cfg.max_total_decoded_bytes = 10;
@@ -160,6 +188,127 @@ async fn rejects_traversal_paths_and_cumulative_decoded_overflow() {
                 limit: 10
             }))
         ));
+        assert!(!disk.directory_exists("out").await.expect("dir check"));
+
+        // `store_part` also enforces the service's tighter part limit even on a part parsed with
+        // looser core limits.
+        let loose_msg = MailMimeParser::with_config(
+            ParserConfig::new().with_limits(ParserLimits::new().with_max_decoded_part_bytes(1024)),
+        )
+        .parse_str(SAMPLE_MULTIPART)
+        .expect("loose parse");
+        let err_part = capped
+            .store_part(loose_msg.text_part(0).expect("text"), &disk, "parts", None)
+            .await;
+        assert!(matches!(
+            err_part,
+            Err(AdapterError::Core(MailMimeError::DecodedSizeExceeded {
+                limit: 10
+            }))
+        ));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn stores_attached_multipart_entity_and_isolates_concurrent_messages() {
+    let app = test_app();
+    app.boot().await.expect("boot app");
+
+    app.scope(|| async {
+        let disk = storage::fake("local").expect("fake local disk");
+        let service = MailMimeService::new(MailMimeConfig::default()).expect("service");
+
+        // Attached multipart container (`.bundle.eml`) must strip leading dot and store full
+        // serialized MIME entity (never zero bytes).
+        let bundle_msg = service.parse_str(ATTACHED_MULTIPART_EMAIL).expect("parse bundle");
+        assert_eq!(bundle_msg.attachment_count(), 1);
+        let stored_bundle = service
+            .store_attachments(&bundle_msg, &disk, "bundles")
+            .await
+            .expect("store bundle");
+        assert_eq!(stored_bundle.len(), 1);
+        assert_eq!(stored_bundle[0].filename, "bundle.eml");
+        assert!(stored_bundle[0].size_bytes > 0);
+        let stored_bytes = disk.get(&stored_bundle[0].path).await.expect("read bundle");
+        let reparsed_bundle = service
+            .parse_bytes(stored_bytes.as_ref())
+            .expect("reparse stored bundle");
+        assert_eq!(reparsed_bundle.child_count(), 1);
+        assert_eq!(
+            reparsed_bundle
+                .child(0)
+                .expect("inner child")
+                .content()
+                .expect("inner text")
+                .as_deref(),
+            Some("Nested attachment payload inside bundle.")
+        );
+
+        // Concurrent messages with identical attachment names stored into the same shared
+        // directory must never overwrite one another.
+        let msg_a = service.parse_str(SAMPLE_MULTIPART).expect("msg a");
+        let msg_b = service.parse_str(SAMPLE_MULTIPART).expect("msg b");
+        let (res_a, res_b) = tokio::join!(
+            service.store_attachments(&msg_a, &disk, "shared"),
+            service.store_attachments(&msg_b, &disk, "shared"),
+        );
+        let stored_a = res_a.expect("store a");
+        let stored_b = res_b.expect("store b");
+        assert_ne!(stored_a[0].path, stored_b[0].path);
+        assert_ne!(stored_a[1].path, stored_b[1].path);
+        assert!(disk.exists(&stored_a[0].path).await.expect("exists a0"));
+        assert!(disk.exists(&stored_b[0].path).await.expect("exists b0"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn uses_configured_disk_and_enforces_strict_limits_by_default() {
+    let app = Application::configure()
+        .with_providers(|providers| {
+            providers.add(MailMimeServiceProvider::new());
+        })
+        .with_config(|config, _env| {
+            let mime = config.section_mut::<MailMimeConfig>();
+            mime.disk = Some("local".to_owned());
+            mime.max_part_count = 1;
+        })
+        .create();
+    app.boot().await.expect("boot app");
+
+    app.scope(|| async {
+        let fake_local = storage::fake("local").expect("fake local");
+        let service = app.resolve::<MailMimeService>().await;
+
+        // Strict limits reject truncated multipart (2 parts > max_part_count 1).
+        assert!(matches!(
+            service.parse_str(SAMPLE_MULTIPART),
+            Err(AdapterError::Core(MailMimeError::LimitExceeded { .. }))
+        ));
+
+        // Single-part message parses via configured disk helper and stores part via configured disk.
+        let single =
+            "From: alice@example.com\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nHello disk";
+        fake_local.put("inbox/one.eml", single).await.expect("seed");
+        let parsed = service
+            .parse_from_configured_disk("inbox/one.eml")
+            .await
+            .expect("parse from configured disk");
+        assert_eq!(
+            parsed.text_content(0).expect("text").as_deref(),
+            Some("Hello disk")
+        );
+
+        let saved = service
+            .store_part_to_configured_disk(parsed.root(), "archive", Some("note.txt"))
+            .await
+            .expect("store on configured disk");
+        assert_eq!(saved.path, "archive/note.txt");
+        assert_eq!(
+            fake_local.get("archive/note.txt").await.expect("get").as_ref(),
+            b"Hello disk"
+        );
     })
     .await;
 }

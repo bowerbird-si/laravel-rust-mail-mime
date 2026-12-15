@@ -1,18 +1,22 @@
-//! Streaming/bounded RFC 5322 & MIME message parser (`MailMimeParser`).
+//! Bounded RFC 5322 & MIME message parser (`MailMimeParser`).
 //!
 //! Provenance: ported from `zbateson/mail-mime-parser` 4.0.9 (`MailMimeParser`,
 //! `MessageParserService`, `HeaderParserService`, `MimeParserService`, `NonMimeParserService`),
 //! BSD-2-Clause.
 
 use std::io::Read;
+use std::sync::Arc;
 
 use crate::error::{Diagnostic, DiagnosticLevel, ErrorBag, MailMimeError};
-use crate::header::{HeaderConsts, normalize_header_name};
+use crate::header::{HeaderConsts, count_lexical_tokens};
 use crate::limits::{HeaderBudget, ParserConfig};
 use crate::message::Message;
-use crate::part::{Part, PartKind};
+use crate::part::{ByteSpan, Part, PartKind};
 
-/// Streaming MIME email parser with configurable resource budgets and fallback charset.
+/// Bounded MIME email parser with configurable resource budgets and fallback charset.
+///
+/// Parses into a single shared backing buffer (`Arc<[u8]>`) so nested multipart trees do not
+/// duplicate raw wire bytes across nesting levels.
 ///
 /// PHP equivalent: `ZBateson\MailMimeParser\MailMimeParser`.
 #[derive(Debug, Clone, Default)]
@@ -49,26 +53,23 @@ impl MailMimeParser {
     /// Parses a raw email message from a byte slice.
     ///
     /// Returns [`MailMimeError::InputTooLarge`] if `input.len() > limits.max_input_bytes`.
+    /// When [`ParserConfig::strict_limits`] is enabled, returns [`MailMimeError::LimitExceeded`]
+    /// (or [`MailMimeError::InvalidMimeValue`] on ambiguous duplicate structural headers) instead
+    /// of returning a truncated tree.
     pub fn parse_bytes(&self, input: &[u8]) -> Result<Message, MailMimeError> {
         let limit = self.config.limits.max_input_bytes;
         if input.len() > limit {
             return Err(MailMimeError::InputTooLarge { limit });
         }
-
-        let mut state = ParseState {
-            config: &self.config,
-            header_budget: HeaderBudget::from_limits(&self.config.limits),
-            part_count: 0,
-        };
-
-        let root = parse_root_part(input, &mut state);
-        Ok(Message::from_root(root))
+        let shared: Arc<[u8]> = Arc::from(input);
+        self.parse_arc(shared)
     }
 
     /// Parses a raw email message from any [`Read`] stream (seekable or non-seekable).
     ///
-    /// Reads at most `limits.max_input_bytes + 1` bytes so oversized streams fail fast with
-    /// [`MailMimeError::InputTooLarge`] instead of exhausting memory.
+    /// Reads at most `limits.max_input_bytes + 1` bytes into a single backing buffer so oversized
+    /// streams fail fast with [`MailMimeError::InputTooLarge`] without copying the input a second
+    /// time.
     ///
     /// PHP equivalent: `MailMimeParser::parse($stream, true)`.
     pub fn parse_reader<R: Read>(&self, reader: R) -> Result<Message, MailMimeError> {
@@ -80,7 +81,27 @@ impl MailMimeParser {
         if buf.len() > limit {
             return Err(MailMimeError::InputTooLarge { limit });
         }
-        self.parse_bytes(&buf)
+        let shared: Arc<[u8]> = Arc::from(buf);
+        self.parse_arc(shared)
+    }
+
+    fn parse_arc(&self, shared: Arc<[u8]>) -> Result<Message, MailMimeError> {
+        let len = shared.len();
+        let root_span = ByteSpan::from_arc(shared, 0..len);
+        let mut state = ParseState {
+            config: &self.config,
+            header_budget: HeaderBudget::from_limits(&self.config.limits),
+            part_count: 0,
+            abort_error: None,
+        };
+
+        let root = parse_root_part(&root_span, &mut state);
+        if self.config.strict_limits
+            && let Some(err) = state.abort_error.take()
+        {
+            return Err(err);
+        }
+        Ok(Message::from_root(root))
     }
 }
 
@@ -89,14 +110,37 @@ struct ParseState<'a> {
     header_budget: HeaderBudget,
     /// Counts non-root parts (children) parsed so far, matching upstream `maxMessagePartCount`.
     part_count: usize,
+    /// First fatal error recorded when `config.strict_limits` is enabled.
+    abort_error: Option<MailMimeError>,
 }
 
-fn parse_root_part(input: &[u8], state: &mut ParseState<'_>) -> Part {
-    let (raw_headers, body_slice, mut errors) = parse_headers_block(input, state);
+impl ParseState<'_> {
+    fn record_limit_error(&mut self, kind: &'static str, limit: usize) {
+        if self.config.strict_limits && self.abort_error.is_none() {
+            self.abort_error = Some(MailMimeError::LimitExceeded {
+                detail: format!("{kind} exceeded maximum limit ({limit})"),
+            });
+        }
+    }
+
+    fn record_structural_error(&mut self, detail: String) {
+        if self.config.strict_limits && self.abort_error.is_none() {
+            self.abort_error = Some(MailMimeError::InvalidMimeValue { detail });
+        }
+    }
+
+    const fn should_abort(&self) -> bool {
+        self.config.strict_limits && self.abort_error.is_some()
+    }
+}
+
+fn parse_root_part(span: &ByteSpan, state: &mut ParseState<'_>) -> Part {
+    let (raw_headers, body_offset, mut errors, mut truncated) = parse_headers_block(span.as_slice(), state);
+    let body_span = span.subslice(body_offset..span.as_slice().len());
 
     let has_mime_header = raw_headers.iter().any(|(k, _)| {
-        let norm = normalize_header_name(k);
-        norm == "contenttype" || norm == "mimeversion"
+        k.eq_ignore_ascii_case(HeaderConsts::CONTENT_TYPE)
+            || k.eq_ignore_ascii_case(HeaderConsts::MIME_VERSION)
     });
 
     let kind = if has_mime_header {
@@ -111,8 +155,9 @@ fn parse_root_part(input: &[u8], state: &mut ParseState<'_>) -> Part {
         raw_body: None,
         edited_content: None,
         edited_content_charset: None,
-        original_raw: Some(input.to_vec()),
+        original_raw: Some(span.clone()),
         modified: false,
+        truncated,
         children: Vec::new(),
         is_signature_part: false,
         within_attached_multipart: false,
@@ -123,6 +168,11 @@ fn parse_root_part(input: &[u8], state: &mut ParseState<'_>) -> Part {
         errors: ErrorBag::new(),
         config: state.config.clone(),
     };
+
+    if state.should_abort() {
+        part.errors = errors;
+        return part;
+    }
 
     if has_mime_header
         && part.is_multipart()
@@ -130,34 +180,41 @@ fn parse_root_part(input: &[u8], state: &mut ParseState<'_>) -> Part {
         && !boundary.is_empty()
     {
         let mut children = Vec::new();
-        let preamble = parse_multipart_body(body_slice, &boundary, 1, state, &mut children, &mut errors);
+        let (preamble, mp_truncated) =
+            parse_multipart_body(&body_span, &boundary, 1, state, &mut children, &mut errors);
+        truncated |= mp_truncated;
         part.raw_body = preamble;
         part.children = children;
+        part.truncated = truncated;
         part.errors = errors;
         return part;
     }
 
     if !has_mime_header {
         // Non-MIME message: scan for inline UUEncoded attachments (`begin <mode> <filename>`).
-        let (main_body, uu_parts) = split_non_mime_uuencoded(body_slice, state, &mut errors);
+        let (main_body, uu_parts, uu_truncated) = split_non_mime_uuencoded(&body_span, state, &mut errors);
+        truncated |= uu_truncated;
         if !main_body.is_empty() {
-            part.raw_body = Some(main_body);
+            part.raw_body = Some(ByteSpan::from_vec(main_body));
         }
         part.children = uu_parts;
+        part.truncated = truncated;
         part.errors = errors;
         return part;
     }
 
     // Single-part MIME message.
-    if !body_slice.is_empty() {
-        part.raw_body = Some(body_slice.to_vec());
+    if !body_span.is_empty() {
+        part.raw_body = Some(body_span);
     }
+    part.truncated = truncated;
     part.errors = errors;
     part
 }
 
-fn parse_mime_child_part(input: &[u8], depth: usize, state: &mut ParseState<'_>) -> Part {
-    let (raw_headers, body_slice, mut errors) = parse_headers_block(input, state);
+fn parse_mime_child_part(span: &ByteSpan, depth: usize, state: &mut ParseState<'_>) -> Part {
+    let (raw_headers, body_offset, mut errors, mut truncated) = parse_headers_block(span.as_slice(), state);
+    let body_span = span.subslice(body_offset..span.as_slice().len());
 
     let mut part = Part {
         kind: PartKind::Mime,
@@ -165,8 +222,9 @@ fn parse_mime_child_part(input: &[u8], depth: usize, state: &mut ParseState<'_>)
         raw_body: None,
         edited_content: None,
         edited_content_charset: None,
-        original_raw: Some(input.to_vec()),
+        original_raw: Some(span.clone()),
         modified: false,
+        truncated,
         children: Vec::new(),
         is_signature_part: false,
         within_attached_multipart: false,
@@ -178,61 +236,70 @@ fn parse_mime_child_part(input: &[u8], depth: usize, state: &mut ParseState<'_>)
         config: state.config.clone(),
     };
 
+    if state.should_abort() {
+        part.errors = errors;
+        return part;
+    }
+
     if part.is_multipart()
         && let Some(boundary) = part.header_parameter(HeaderConsts::CONTENT_TYPE, "boundary")
         && !boundary.is_empty()
     {
         if depth >= state.config.limits.max_part_depth {
+            let max_depth = state.config.limits.max_part_depth;
             errors.push(Diagnostic::new(
-                format!(
-                    "Maximum MIME part nesting depth ({}) exceeded",
-                    state.config.limits.max_part_depth
-                ),
+                format!("Maximum MIME part nesting depth ({max_depth}) exceeded"),
                 DiagnosticLevel::Error,
                 "MimeParser",
             ));
-            if !body_slice.is_empty() {
-                part.raw_body = Some(body_slice.to_vec());
+            state.record_limit_error("part_depth", max_depth);
+            part.truncated = true;
+            if !body_span.is_empty() {
+                part.raw_body = Some(body_span);
             }
             part.errors = errors;
             return part;
         }
         let mut children = Vec::new();
-        let preamble = parse_multipart_body(
-            body_slice,
+        let (preamble, mp_truncated) = parse_multipart_body(
+            &body_span,
             &boundary,
             depth + 1,
             state,
             &mut children,
             &mut errors,
         );
+        truncated |= mp_truncated;
         part.raw_body = preamble;
         part.children = children;
+        part.truncated = truncated;
         part.errors = errors;
         return part;
     }
 
-    if !body_slice.is_empty() {
-        part.raw_body = Some(body_slice.to_vec());
+    if !body_span.is_empty() {
+        part.raw_body = Some(body_span);
     }
+    part.truncated = truncated;
     part.errors = errors;
     part
 }
 
-/// Splits a raw part slice into `(headers, body_slice, errors)`, respecting per-part and
-/// message-wide [`HeaderBudget`] limits.
-fn parse_headers_block<'a>(
-    input: &'a [u8],
+/// Splits a raw part slice into `(headers, body_offset, errors, truncated)`, respecting per-part
+/// and message-wide [`HeaderBudget`] limits across both initial lines and folded continuations.
+fn parse_headers_block(
+    input: &[u8],
     state: &mut ParseState<'_>,
-) -> (Vec<(String, String)>, &'a [u8], ErrorBag) {
+) -> (Vec<(String, String)>, usize, ErrorBag, bool) {
     let mut headers: Vec<(String, String)> = Vec::new();
     let mut errors = ErrorBag::new();
     let max_part_headers = state.config.limits.max_header_count;
     let max_part_bytes = state.config.limits.max_header_size_bytes;
+    let max_header_tokens = state.config.limits.max_header_token_count;
 
     let mut pos = 0usize;
     let mut part_bytes = 0usize;
-    let mut current: Option<(String, String)> = None;
+    let mut current: Option<(String, String, usize)> = None;
     let mut header_limit_hit = false;
 
     while pos < input.len() {
@@ -255,17 +322,48 @@ fn parse_headers_block<'a>(
             if !header_limit_hit {
                 if part_bytes > max_part_bytes || state.header_budget.remaining_bytes() < line_len {
                     header_limit_hit = true;
+                    let limit = if part_bytes > max_part_bytes {
+                        max_part_bytes
+                    } else {
+                        state.header_budget.max_size_bytes()
+                    };
                     errors.push(Diagnostic::new(
                         "Maximum header size budget exceeded",
                         DiagnosticLevel::Error,
                         "HeaderParser",
                     ));
+                    state.record_limit_error("header_size_bytes", limit);
+                    // Drop the overflowing in-progress header so unbudgeted bytes are not exposed.
+                    current = None;
                 } else {
-                    state.header_budget.consume_bytes(line_len);
-                    if let Some((_, ref mut val)) = current {
-                        val.push_str("\r\n");
-                        let cont = String::from_utf8_lossy(raw_line);
-                        val.push_str(&cont);
+                    let cont = String::from_utf8_lossy(raw_line);
+                    let cont_tokens = count_lexical_tokens(&cont);
+                    let current_tokens = current.as_ref().map_or(0, |(_, _, t)| *t);
+                    let new_header_tokens = current_tokens.saturating_add(cont_tokens);
+                    if new_header_tokens > max_header_tokens
+                        || cont_tokens > state.header_budget.remaining_tokens()
+                    {
+                        header_limit_hit = true;
+                        let limit = if new_header_tokens > max_header_tokens {
+                            max_header_tokens
+                        } else {
+                            state.header_budget.max_token_count()
+                        };
+                        errors.push(Diagnostic::new(
+                            "Maximum header token budget exceeded",
+                            DiagnosticLevel::Error,
+                            "HeaderParser",
+                        ));
+                        state.record_limit_error("header_token_count", limit);
+                        current = None;
+                    } else {
+                        state.header_budget.consume_bytes(line_len);
+                        state.header_budget.consume_tokens(cont_tokens);
+                        if let Some((_, ref mut val, ref mut tok_total)) = current {
+                            val.push_str("\r\n");
+                            val.push_str(&cont);
+                            *tok_total = new_header_tokens;
+                        }
                     }
                 }
             }
@@ -274,8 +372,8 @@ fn parse_headers_block<'a>(
         }
 
         // Flush previous header before starting a new one.
-        if let Some(prev) = current.take() {
-            headers.push(prev);
+        if let Some((k, v, _)) = current.take() {
+            headers.push((k, v));
         }
 
         // Check for a `:` separator.
@@ -312,155 +410,225 @@ fn parse_headers_block<'a>(
 
         if headers.len() >= max_part_headers || state.header_budget.remaining_headers() == 0 {
             header_limit_hit = true;
+            let limit = if headers.len() >= max_part_headers {
+                max_part_headers
+            } else {
+                state.header_budget.max_header_count()
+            };
             errors.push(Diagnostic::new(
-                format!("Maximum header count ({max_part_headers}) exceeded"),
+                format!("Maximum header count ({limit}) exceeded"),
                 DiagnosticLevel::Error,
                 "HeaderParser",
             ));
+            state.record_limit_error("header_count", limit);
             pos = next_pos;
             continue;
         }
 
         if part_bytes > max_part_bytes || state.header_budget.remaining_bytes() < line_len {
             header_limit_hit = true;
+            let limit = if part_bytes > max_part_bytes {
+                max_part_bytes
+            } else {
+                state.header_budget.max_size_bytes()
+            };
             errors.push(Diagnostic::new(
-                format!("Maximum header size ({max_part_bytes} bytes) exceeded"),
+                format!("Maximum header size ({limit} bytes) exceeded"),
                 DiagnosticLevel::Error,
                 "HeaderParser",
             ));
+            state.record_limit_error("header_size_bytes", limit);
             pos = next_pos;
             continue;
         }
-
-        state.header_budget.consume_headers(1);
-        state.header_budget.consume_bytes(line_len);
 
         let name = String::from_utf8_lossy(name_bytes).into_owned();
         let val_bytes = &raw_line[colon + 1..];
         let val_str = String::from_utf8_lossy(val_bytes);
         let val = val_str.trim_start_matches([' ', '\t']).to_owned();
 
-        // Track approximate token budget across message headers.
-        let tok_count = val.split_whitespace().count().max(1);
-        if state.header_budget.remaining_tokens() == 0 {
+        // Charge actual lexical tokens (words + structural punctuation) before accepting header.
+        let tok_count = count_lexical_tokens(&val).max(1);
+        if tok_count > max_header_tokens || tok_count > state.header_budget.remaining_tokens() {
+            header_limit_hit = true;
+            let limit = if tok_count > max_header_tokens {
+                max_header_tokens
+            } else {
+                state.header_budget.max_token_count()
+            };
             errors.push(Diagnostic::new(
-                "Maximum message header token budget exceeded",
+                format!("Maximum header token budget ({limit}) exceeded"),
                 DiagnosticLevel::Error,
-                name.clone(),
+                name,
             ));
-        } else {
-            state.header_budget.consume_tokens(tok_count);
+            state.record_limit_error("header_token_count", limit);
+            pos = next_pos;
+            continue;
         }
 
-        current = Some((name, val));
+        state.header_budget.consume_headers(1);
+        state.header_budget.consume_bytes(line_len);
+        state.header_budget.consume_tokens(tok_count);
+
+        current = Some((name, val, tok_count));
         pos = next_pos;
     }
 
-    if let Some(last) = current.take() {
-        headers.push(last);
+    if let Some((k, v, _)) = current.take() {
+        headers.push((k, v));
     }
 
-    (headers, &input[pos..], errors)
+    // Detect ambiguous duplicate structural MIME headers (`Content-Type`,
+    // `Content-Transfer-Encoding`). Record a warning diagnostic in lenient mode and reject in
+    // strict mode to prevent parser/recipient disagreement.
+    let mut ct_count = 0usize;
+    let mut cte_count = 0usize;
+    for (k, _) in &headers {
+        if k.eq_ignore_ascii_case(HeaderConsts::CONTENT_TYPE) {
+            ct_count += 1;
+        } else if k.eq_ignore_ascii_case(HeaderConsts::CONTENT_TRANSFER_ENCODING) {
+            cte_count += 1;
+        }
+    }
+    if ct_count > 1 {
+        let msg = "Duplicate structural header Content-Type detected".to_owned();
+        errors.push(Diagnostic::new(
+            msg.clone(),
+            DiagnosticLevel::Warning,
+            HeaderConsts::CONTENT_TYPE,
+        ));
+        state.record_structural_error(msg);
+    }
+    if cte_count > 1 {
+        let msg = "Duplicate structural header Content-Transfer-Encoding detected".to_owned();
+        errors.push(Diagnostic::new(
+            msg.clone(),
+            DiagnosticLevel::Warning,
+            HeaderConsts::CONTENT_TRANSFER_ENCODING,
+        ));
+        state.record_structural_error(msg);
+    }
+
+    (headers, pos, errors, header_limit_hit)
 }
 
-/// Scans a `multipart/*` body for `--<boundary>` and `--<boundary>--` lines and parses child
-/// parts iteratively.
+/// Scans a `multipart/*` body iteratively using single-delimiter lookahead so memory stays O(1)
+/// per nesting level and scanning stops immediately when `max_part_count` is reached.
 fn parse_multipart_body(
-    body: &[u8],
+    body_span: &ByteSpan,
     boundary: &str,
     depth: usize,
     state: &mut ParseState<'_>,
     children: &mut Vec<Part>,
     errors: &mut ErrorBag,
-) -> Option<Vec<u8>> {
+) -> (Option<ByteSpan>, bool) {
+    let body = body_span.as_slice();
     let mut marker = Vec::with_capacity(boundary.len() + 2);
     marker.extend_from_slice(b"--");
     marker.extend_from_slice(boundary.as_bytes());
 
-    // Locate all boundary line positions `(line_start, next_line_start, is_closing)`.
-    let mut hits: Vec<(usize, usize, bool)> = Vec::new();
-    let mut pos = 0usize;
+    let Some((first_line_start, mut part_start, mut is_closing)) = find_next_boundary(body, 0, &marker)
+    else {
+        return (
+            if body.is_empty() {
+                None
+            } else {
+                Some(body_span.clone())
+            },
+            false,
+        );
+    };
+
+    let preamble_end = strip_preceding_eol(body, first_line_start);
+    let preamble = if preamble_end > 0 {
+        Some(body_span.subslice(0..preamble_end))
+    } else {
+        None
+    };
+
+    let mut truncated = false;
+    while !is_closing {
+        let next_hit = find_next_boundary(body, part_start, &marker);
+        let raw_end = match next_hit {
+            Some((next_line_start, _, _)) => strip_preceding_eol(body, next_line_start),
+            None => body.len(),
+        };
+
+        if state.part_count >= state.config.limits.max_part_count {
+            let max_parts = state.config.limits.max_part_count;
+            errors.push(Diagnostic::new(
+                format!("Maximum message part count ({max_parts}) exceeded"),
+                DiagnosticLevel::Error,
+                "MimeParser",
+            ));
+            state.record_limit_error("part_count", max_parts);
+            truncated = true;
+            break;
+        }
+        state.part_count += 1;
+
+        let child_span = if part_start <= raw_end {
+            body_span.subslice(part_start..raw_end)
+        } else {
+            body_span.subslice(0..0)
+        };
+
+        let child = parse_mime_child_part(&child_span, depth, state);
+        children.push(child);
+
+        if state.should_abort() {
+            truncated = true;
+            break;
+        }
+
+        match next_hit {
+            Some((_, next_part_start, next_is_closing)) => {
+                part_start = next_part_start;
+                is_closing = next_is_closing;
+            }
+            None => break,
+        }
+    }
+
+    (preamble, truncated)
+}
+
+/// Scans forward from `start` for the next line matching `--<boundary>` or `--<boundary>--`.
+fn find_next_boundary(body: &[u8], start: usize, marker: &[u8]) -> Option<(usize, usize, bool)> {
+    let mut pos = start;
     while pos < body.len() {
         let line_start = pos;
         let line_end = find_line_end(body, pos);
         let next_pos = advance_past_eol(body, line_end);
         let line = &body[line_start..line_end];
 
-        if let Some(after_marker) = line.strip_prefix(marker.as_slice()) {
+        if let Some(after_marker) = line.strip_prefix(marker) {
             let trimmed_tail = trim_trailing_lwsp(after_marker);
             if trimmed_tail.is_empty() {
-                hits.push((line_start, next_pos, false));
-            } else if let Some(after_close) = after_marker.strip_prefix(b"--")
+                return Some((line_start, next_pos, false));
+            }
+            if let Some(after_close) = after_marker.strip_prefix(b"--")
                 && trim_trailing_lwsp(after_close).is_empty()
             {
-                hits.push((line_start, next_pos, true));
-                break;
+                return Some((line_start, next_pos, true));
             }
         }
         pos = next_pos;
     }
-
-    if hits.is_empty() {
-        return if body.is_empty() {
-            None
-        } else {
-            Some(body.to_vec())
-        };
-    }
-
-    let preamble_end = strip_preceding_eol(body, hits[0].0);
-    let preamble = if preamble_end > 0 {
-        Some(body[..preamble_end].to_vec())
-    } else {
-        None
-    };
-
-    for idx in 0..hits.len() {
-        let (_, part_start, is_closing) = hits[idx];
-        if is_closing {
-            break;
-        }
-        let raw_end = if idx + 1 < hits.len() {
-            strip_preceding_eol(body, hits[idx + 1].0)
-        } else {
-            // Missing closing boundary: take remaining bytes up to EOF.
-            body.len()
-        };
-        let child_slice = if part_start <= raw_end {
-            &body[part_start..raw_end]
-        } else {
-            &[]
-        };
-
-        if state.part_count >= state.config.limits.max_part_count {
-            errors.push(Diagnostic::new(
-                format!(
-                    "Maximum message part count ({}) exceeded",
-                    state.config.limits.max_part_count
-                ),
-                DiagnosticLevel::Error,
-                "MimeParser",
-            ));
-            break;
-        }
-        state.part_count += 1;
-
-        let child = parse_mime_child_part(child_slice, depth, state);
-        children.push(child);
-    }
-
-    preamble
+    None
 }
 
 /// Splits a non-MIME body into leading plain text and zero or more UUEncoded parts
 /// (`begin <mode> <filename>` ... `end`).
 fn split_non_mime_uuencoded(
-    body: &[u8],
+    body_span: &ByteSpan,
     state: &mut ParseState<'_>,
     errors: &mut ErrorBag,
-) -> (Vec<u8>, Vec<Part>) {
+) -> (Vec<u8>, Vec<Part>, bool) {
+    let body = body_span.as_slice();
     let mut main_text = Vec::new();
     let mut uu_parts = Vec::new();
+    let mut truncated = false;
     let mut pos = 0usize;
 
     while pos < body.len() {
@@ -488,21 +656,21 @@ fn split_non_mime_uuencoded(
             }
 
             if state.part_count >= state.config.limits.max_part_count {
+                let max_parts = state.config.limits.max_part_count;
                 errors.push(Diagnostic::new(
-                    format!(
-                        "Maximum message part count ({}) exceeded",
-                        state.config.limits.max_part_count
-                    ),
+                    format!("Maximum message part count ({max_parts}) exceeded"),
                     DiagnosticLevel::Error,
                     "NonMimeParser",
                 ));
+                state.record_limit_error("part_count", max_parts);
+                truncated = true;
                 break;
             }
             state.part_count += 1;
 
             let mut part = Part::new_uuencoded(Some(filename), Some(mode), state.config.clone());
-            part.raw_body = Some(body[payload_start..payload_end].to_vec());
-            part.original_raw = Some(body[line_start..after_end].to_vec());
+            part.raw_body = Some(body_span.subslice(payload_start..payload_end));
+            part.original_raw = Some(body_span.subslice(line_start..after_end));
             part.modified = false;
             uu_parts.push(part);
 
@@ -514,7 +682,7 @@ fn split_non_mime_uuencoded(
         pos = next_pos;
     }
 
-    (main_text, uu_parts)
+    (main_text, uu_parts, truncated)
 }
 
 fn parse_uu_begin_line(line: &[u8]) -> Option<(u32, String)> {

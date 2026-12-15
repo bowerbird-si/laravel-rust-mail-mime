@@ -506,14 +506,20 @@ fn assert_message_matches(id: &str, msg: &Message, exp: &Value, ignore_generated
             exp["signature_content"].as_str(),
             "case {id}: signature_content"
         );
-        if !ignore_generated_boundary {
-            let signed_str = msg.signed_message_string().expect("signed str");
-            assert_eq!(
-                signed_str.as_deref(),
-                exp["signed_message_string"].as_str(),
-                "case {id}: signed_message_string"
-            );
-        }
+        let signed_str = msg.signed_message_string().expect("signed str");
+        assert_eq!(
+            signed_str.as_deref(),
+            exp["signed_message_string"].as_str(),
+            "case {id}: signed_message_string"
+        );
+        let signed_bytes = msg
+            .signed_message_canonical_bytes()
+            .expect("signed canonical bytes");
+        assert_eq!(
+            signed_bytes.as_deref(),
+            exp["signed_message_string"].as_str().map(str::as_bytes),
+            "case {id}: signed_message_canonical_bytes"
+        );
     }
 }
 

@@ -3,16 +3,57 @@
 //! Provenance: ported from `zbateson/mail-mime-parser` 4.0.9 (`MessagePart`, `MultiPart`,
 //! `MimePart`, `NonMimePart`, `UUEncodedPart`, `PartFilter`), BSD-2-Clause.
 
-use std::io::Write;
+use std::io::{Read, Write};
+use std::ops::Range;
+use std::sync::Arc;
 
 use crate::charset::{convert_bytes_bounded, decode_to_utf8_bounded, encode_from_utf8_bounded};
 use crate::encoding::{decode_transfer_encoding_bounded, encode_transfer_encoding, encode_uuencode};
 use crate::error::{Diagnostic, DiagnosticLevel, ErrorBag, MailMimeError};
 use crate::filename::sanitize_filename;
-use crate::header::{
-    Header, HeaderConsts, HeaderKind, normalize_header_name, validate_header_name, validate_header_value,
-};
-use crate::limits::{DEFAULT_CHARSET, DEFAULT_FALLBACK_CHARSET, ParserConfig, ParserLimits};
+use crate::header::{Header, HeaderConsts, HeaderKind, validate_header_name, validate_header_value};
+use crate::limits::{DEFAULT_CHARSET, DEFAULT_FALLBACK_CHARSET, DecodeBudget, ParserConfig, ParserLimits};
+
+/// Zero-copy slice into a shared message backing buffer (`Arc<[u8]>`).
+///
+/// Prevents nested MIME multiparts from copying ancestor subtrees per nesting level.
+#[derive(Debug, Clone)]
+pub(crate) struct ByteSpan {
+    buf: Arc<[u8]>,
+    range: Range<usize>,
+}
+
+impl ByteSpan {
+    pub(crate) fn from_arc(buf: Arc<[u8]>, range: Range<usize>) -> Self {
+        debug_assert!(range.end <= buf.len() && range.start <= range.end);
+        Self { buf, range }
+    }
+
+    pub(crate) fn from_vec(bytes: Vec<u8>) -> Self {
+        let len = bytes.len();
+        Self {
+            buf: Arc::from(bytes),
+            range: 0..len,
+        }
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        &self.buf[self.range.clone()]
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.range.is_empty()
+    }
+
+    pub(crate) fn subslice(&self, rel: Range<usize>) -> Self {
+        let start = self.range.start.saturating_add(rel.start).min(self.range.end);
+        let end = self.range.start.saturating_add(rel.end).min(self.range.end);
+        Self {
+            buf: Arc::clone(&self.buf),
+            range: start..end.max(start),
+        }
+    }
+}
 
 /// Kind of a [`Part`] in the parsed message tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,15 +74,17 @@ pub enum PartKind {
 pub struct Part {
     pub(crate) kind: PartKind,
     pub(crate) raw_headers: Vec<(String, String)>,
-    pub(crate) raw_body: Option<Vec<u8>>,
+    pub(crate) raw_body: Option<ByteSpan>,
     /// Decoded content bytes stored when a part's content was mutated programmatically.
     pub(crate) edited_content: Option<Vec<u8>>,
     /// Charset of `edited_content` when set programmatically.
     pub(crate) edited_content_charset: Option<String>,
     /// Original unedited bytes of the entire part (headers + body + children) for exact
-    /// round-trip serialization of unmodified parsed parts and signed messages.
-    pub(crate) original_raw: Option<Vec<u8>>,
+    /// round-trip serialization of unmodified, non-truncated parsed parts and signed messages.
+    pub(crate) original_raw: Option<ByteSpan>,
     pub(crate) modified: bool,
+    /// True if parser resource limits truncated headers, children, or depth on this part.
+    pub(crate) truncated: bool,
     pub(crate) children: Vec<Part>,
     pub(crate) is_signature_part: bool,
     pub(crate) within_attached_multipart: bool,
@@ -71,6 +114,7 @@ impl Part {
             edited_content_charset: None,
             original_raw: None,
             modified: true,
+            truncated: false,
             children: Vec::new(),
             is_signature_part: false,
             within_attached_multipart: false,
@@ -85,12 +129,16 @@ impl Part {
 
     /// Creates a new UUEncoded part with the given `filename` and `unix_file_mode` (decimal
     /// representation such as `644`, matching PHP's `UUEncodedPart::getUnixFileMode()`).
+    ///
+    /// Control characters (including NUL, CR, and LF) in `filename` are replaced with spaces to
+    /// prevent `begin` line injection when serialized.
     #[must_use]
     pub fn new_uuencoded(
         filename: Option<String>,
         unix_file_mode: Option<u32>,
         config: ParserConfig,
     ) -> Self {
+        let sanitized_uu = filename.map(|f| clean_uu_filename(&f));
         Self {
             kind: PartKind::UuEncoded,
             raw_headers: Vec::new(),
@@ -99,16 +147,32 @@ impl Part {
             edited_content_charset: None,
             original_raw: None,
             modified: true,
+            truncated: false,
             children: Vec::new(),
             is_signature_part: false,
             within_attached_multipart: false,
             fallback_charset: config.fallback_charset.clone(),
             charset_override: None,
-            uu_filename: filename,
+            uu_filename: sanitized_uu,
             uu_mode: unix_file_mode,
             errors: ErrorBag::new(),
             config,
         }
+    }
+
+    /// Returns true if parser resource limits truncated this part or any descendant.
+    #[must_use]
+    pub fn is_truncated(&self) -> bool {
+        self.truncated || self.children.iter().any(Self::is_truncated)
+    }
+
+    /// Returns the original raw wire bytes captured when this part was parsed, if unmodified.
+    ///
+    /// Note: unlike [`Self::to_mime_bytes`], this explicitly returns the archival raw wire bytes
+    /// even if parsing was truncated under lenient limits.
+    #[must_use]
+    pub fn original_bytes(&self) -> Option<&[u8]> {
+        self.original_raw.as_ref().map(ByteSpan::as_slice)
     }
 
     /// Returns the kind of this part ([`PartKind::Mime`], [`PartKind::NonMime`], or
@@ -325,14 +389,7 @@ impl Part {
     ///
     /// PHP equivalent: `IUUEncodedPart::setFilename()`.
     pub fn set_uu_filename(&mut self, filename: &str) -> &mut Self {
-        let cleaned: String = filename
-            .chars()
-            .map(|c| {
-                let cp = c as u32;
-                if cp < 0x20 || cp == 0x7F { ' ' } else { c }
-            })
-            .collect();
-        self.uu_filename = Some(cleaned);
+        self.uu_filename = Some(clean_uu_filename(filename));
         self.mark_modified();
         self
     }
@@ -373,10 +430,18 @@ impl Part {
     ///
     /// PHP equivalent: `IMessagePart::getBinaryContentStream()`.
     pub fn binary_content(&self) -> Result<Option<Vec<u8>>, MailMimeError> {
+        self.binary_content_with_limit(self.config.limits.max_decoded_part_bytes)
+    }
+
+    /// Returns the decoded binary content of this part capped at the smaller of `max_bytes` and
+    /// [`ParserLimits::max_decoded_part_bytes`].
+    pub fn binary_content_with_limit(&self, max_bytes: usize) -> Result<Option<Vec<u8>>, MailMimeError> {
+        let effective_limit = max_bytes.min(self.config.limits.max_decoded_part_bytes);
         if let Some(ref edited) = self.edited_content {
-            let max = self.config.limits.max_decoded_part_bytes;
-            if edited.len() > max {
-                return Err(MailMimeError::DecodedSizeExceeded { limit: max });
+            if edited.len() > effective_limit {
+                return Err(MailMimeError::DecodedSizeExceeded {
+                    limit: effective_limit,
+                });
             }
             return Ok(Some(edited.clone()));
         }
@@ -384,30 +449,86 @@ impl Part {
             return Ok(None);
         };
         let cte = self.content_transfer_encoding();
-        let decoded =
-            decode_transfer_encoding_bounded(raw, cte.as_deref(), self.config.limits.max_decoded_part_bytes)?;
+        let decoded = decode_transfer_encoding_bounded(raw.as_slice(), cte.as_deref(), effective_limit)?;
         Ok(Some(decoded))
+    }
+
+    /// Decodes this part's binary content and charges the resulting byte count against `budget`.
+    ///
+    /// Each call draws from `budget`, including repeated reads of the same part.
+    pub fn binary_content_with_budget(
+        &self,
+        budget: &mut DecodeBudget,
+    ) -> Result<Option<Vec<u8>>, MailMimeError> {
+        let remaining = budget.remaining_bytes();
+        let Some(bytes) = self
+            .binary_content_with_limit(remaining)
+            .map_err(|err| match err {
+                MailMimeError::DecodedSizeExceeded { .. }
+                    if remaining < self.config.limits.max_decoded_part_bytes =>
+                {
+                    MailMimeError::DecodedSizeExceeded {
+                        limit: budget.max_total_bytes(),
+                    }
+                }
+                other => other,
+            })?
+        else {
+            return Ok(None);
+        };
+        budget.charge(bytes.len())?;
+        Ok(Some(bytes))
     }
 
     /// Returns the decoded content converted to UTF-8, or `Ok(None)` if this part has no content.
     ///
     /// PHP equivalent: `IMessagePart::getContent()`.
     pub fn content(&self) -> Result<Option<String>, MailMimeError> {
-        let Some(bytes) = self.binary_content()? else {
+        self.content_with_limit(self.config.limits.max_decoded_part_bytes)
+    }
+
+    /// Returns the decoded content converted to UTF-8, bounded by the smaller of `max_bytes` and
+    /// [`ParserLimits::max_decoded_part_bytes`].
+    pub fn content_with_limit(&self, max_bytes: usize) -> Result<Option<String>, MailMimeError> {
+        let effective_limit = max_bytes.min(self.config.limits.max_decoded_part_bytes);
+        let Some(bytes) = self.binary_content_with_limit(effective_limit)? else {
             return Ok(None);
         };
         let source_charset = self.effective_source_charset();
-        let max = self.config.limits.max_decoded_part_bytes;
         let Some(src_cs) = source_charset else {
-            // Non-text part: return UTF-8 lossily (bounded).
-            let s = String::from_utf8_lossy(&bytes).into_owned();
-            if s.len() > max {
-                return Err(MailMimeError::DecodedSizeExceeded { limit: max });
-            }
-            return Ok(Some(s));
+            // Non-text part: decode UTF-8 incrementally with replacement characters under the
+            // exact byte limit (preventing 3x uncapped allocation).
+            let utf8 = decode_to_utf8_bounded(&bytes, "UTF-8", effective_limit, false)?;
+            return Ok(Some(utf8));
         };
-        let utf8 = decode_to_utf8_bounded(&bytes, &src_cs, max, self.config.throw_on_unsupported_charset)?;
+        let utf8 = decode_to_utf8_bounded(
+            &bytes,
+            &src_cs,
+            effective_limit,
+            self.config.throw_on_unsupported_charset,
+        )?;
         Ok(Some(utf8))
+    }
+
+    /// Decodes this part's UTF-8 text content and charges the resulting byte count against
+    /// `budget`.
+    pub fn content_with_budget(&self, budget: &mut DecodeBudget) -> Result<Option<String>, MailMimeError> {
+        let remaining = budget.remaining_bytes();
+        let Some(text) = self.content_with_limit(remaining).map_err(|err| match err {
+            MailMimeError::DecodedSizeExceeded { .. }
+                if remaining < self.config.limits.max_decoded_part_bytes =>
+            {
+                MailMimeError::DecodedSizeExceeded {
+                    limit: budget.max_total_bytes(),
+                }
+            }
+            other => other,
+        })?
+        else {
+            return Ok(None);
+        };
+        budget.charge(text.len())?;
+        Ok(Some(text))
     }
 
     /// Returns the decoded content converted to `target_charset` bytes, or `Ok(None)` if this part
@@ -454,9 +575,30 @@ impl Part {
         Ok(())
     }
 
+    /// Replaces this part's content by reading from `reader` (bounded by
+    /// [`ParserLimits::max_decoded_part_bytes`]).
+    ///
+    /// PHP equivalent: `IMessagePart::attachContentStream()`.
+    pub fn attach_content_reader<R: Read>(
+        &mut self,
+        reader: R,
+        charset: impl Into<String>,
+    ) -> Result<&mut Self, MailMimeError> {
+        let limit = self.config.limits.max_decoded_part_bytes;
+        let mut buf = Vec::new();
+        reader
+            .take((limit as u64).saturating_add(1))
+            .read_to_end(&mut buf)?;
+        if buf.len() > limit {
+            return Err(MailMimeError::DecodedSizeExceeded { limit });
+        }
+        self.set_content(buf, charset);
+        Ok(self)
+    }
+
     /// Replaces this part's content with `data` (encoded in `charset`, typically `"UTF-8"`).
     ///
-    /// PHP equivalent: `IMessagePart::setContent()` / `IMessagePart::attachContentStream()`.
+    /// PHP equivalent: `IMessagePart::setContent()`.
     pub fn set_content(&mut self, data: impl Into<Vec<u8>>, charset: impl Into<String>) -> &mut Self {
         self.edited_content = Some(data.into());
         self.edited_content_charset = Some(charset.into());
@@ -491,15 +633,15 @@ impl Part {
 
     /// Returns the parsed [`Header`] with `name` at `offset` (0-based), or `None`.
     ///
-    /// Header lookup is case-insensitive and ignores non-alphanumeric characters (matching PHP).
+    /// Uses RFC 5322 ASCII case-insensitive equality with punctuation preserved so non-standard
+    /// wire names (such as `Content_Type`) cannot alias structural headers.
     ///
     /// PHP equivalent: `IMimePart::getHeader()`.
     #[must_use]
     pub fn header(&self, name: &str, offset: usize) -> Option<Header> {
-        let norm = normalize_header_name(name);
         self.raw_headers
             .iter()
-            .filter(|(k, _)| normalize_header_name(k) == norm)
+            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
             .nth(offset)
             .map(|(k, v)| Header::parse(k.clone(), v.clone(), &self.config.limits))
     }
@@ -509,10 +651,9 @@ impl Part {
     /// PHP equivalent: `IMimePart::getHeaderAs()`.
     #[must_use]
     pub fn header_as(&self, name: &str, kind: HeaderKind, offset: usize) -> Option<Header> {
-        let norm = normalize_header_name(name);
         self.raw_headers
             .iter()
-            .filter(|(k, _)| normalize_header_name(k) == norm)
+            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
             .nth(offset)
             .map(|(k, v)| Header::parse_as(k.clone(), v.clone(), kind, &self.config.limits))
     }
@@ -533,10 +674,9 @@ impl Part {
     /// PHP equivalent: `IMimePart::getAllHeadersByName()`.
     #[must_use]
     pub fn all_headers_by_name(&self, name: &str) -> Vec<Header> {
-        let norm = normalize_header_name(name);
         self.raw_headers
             .iter()
-            .filter(|(k, _)| normalize_header_name(k) == norm)
+            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
             .map(|(k, v)| Header::parse(k.clone(), v.clone(), &self.config.limits))
             .collect()
     }
@@ -585,11 +725,10 @@ impl Part {
         };
         validate_header_value(name, val)?;
 
-        let norm = normalize_header_name(name);
         let mut seen = 0usize;
         let mut replaced = false;
         for (k, v) in &mut self.raw_headers {
-            if normalize_header_name(k) == norm {
+            if k.eq_ignore_ascii_case(name) {
                 if seen == offset {
                     *k = name.to_owned();
                     *v = val.to_owned();
@@ -602,7 +741,9 @@ impl Part {
         if !replaced {
             self.raw_headers.push((name.to_owned(), val.to_owned()));
         }
-        if norm == "contenttype" || norm == "mimeversion" {
+        if name.eq_ignore_ascii_case(HeaderConsts::CONTENT_TYPE)
+            || name.eq_ignore_ascii_case(HeaderConsts::MIME_VERSION)
+        {
             self.kind = PartKind::Mime;
         }
         self.mark_modified();
@@ -615,9 +756,10 @@ impl Part {
     pub fn add_raw_header(&mut self, name: &str, value: &str) -> Result<&mut Self, MailMimeError> {
         validate_header_name(name)?;
         validate_header_value(name, value)?;
-        let norm = normalize_header_name(name);
         self.raw_headers.push((name.to_owned(), value.to_owned()));
-        if norm == "contenttype" || norm == "mimeversion" {
+        if name.eq_ignore_ascii_case(HeaderConsts::CONTENT_TYPE)
+            || name.eq_ignore_ascii_case(HeaderConsts::MIME_VERSION)
+        {
             self.kind = PartKind::Mime;
         }
         self.mark_modified();
@@ -628,9 +770,8 @@ impl Part {
     ///
     /// PHP equivalent: `IMimePart::removeHeader()`.
     pub fn remove_header(&mut self, name: &str) -> &mut Self {
-        let norm = normalize_header_name(name);
         let before = self.raw_headers.len();
-        self.raw_headers.retain(|(k, _)| normalize_header_name(k) != norm);
+        self.raw_headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
         if self.raw_headers.len() != before {
             self.mark_modified();
         }
@@ -641,11 +782,10 @@ impl Part {
     ///
     /// PHP equivalent: `IMimePart::removeSingleHeader()`.
     pub fn remove_single_header(&mut self, name: &str, offset: usize) -> &mut Self {
-        let norm = normalize_header_name(name);
         let mut seen = 0usize;
         let mut remove_idx = None;
         for (idx, (k, _)) in self.raw_headers.iter().enumerate() {
-            if normalize_header_name(k) == norm {
+            if k.eq_ignore_ascii_case(name) {
                 if seen == offset {
                     remove_idx = Some(idx);
                     break;
@@ -827,9 +967,30 @@ impl Part {
         self
     }
 
+    /// Returns the direct parent of `target` within this subtree, or `None` if `target` is `self`
+    /// or not found in this subtree.
+    ///
+    /// Rust's owned tree keeps [`Part`] `Send + Sync` without reference-counted parent cycles;
+    /// callers look up a part's parent from the root [`Message`](crate::Message) or enclosing
+    /// [`Part`].
+    ///
+    /// PHP equivalent: `IMessagePart::getParent()`.
+    #[must_use]
+    pub fn parent_of(&self, target: &Part) -> Option<&Part> {
+        for child in &self.children {
+            if std::ptr::eq(child, target) {
+                return Some(self);
+            }
+            if let Some(found) = child.parent_of(target) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
     /// Removes and returns the direct child at `index`, if present.
     ///
-    /// PHP equivalent: `IMultiPart::removePart()`.
+    /// PHP equivalent: `IMultiPart::removePart()` (direct child variant).
     pub fn remove_child(&mut self, index: usize) -> Option<Part> {
         if index < self.children.len() {
             let removed = self.children.remove(index);
@@ -839,6 +1000,38 @@ impl Part {
         } else {
             None
         }
+    }
+
+    /// Removes and returns the first descendant part matching `filter` in depth-first pre-order
+    /// (never removes `self`).
+    ///
+    /// PHP equivalent: `IMultiPart::removePart($part)`.
+    pub fn remove_first_part<F>(&mut self, mut filter: F) -> Option<Part>
+    where
+        F: FnMut(&Part) -> bool,
+    {
+        let removed = self.remove_first_matching_descendant(&mut filter);
+        if removed.is_some() {
+            self.refresh_tree_flags();
+            self.mark_modified();
+        }
+        removed
+    }
+
+    fn remove_first_matching_descendant<F>(&mut self, filter: &mut F) -> Option<Part>
+    where
+        F: FnMut(&Part) -> bool,
+    {
+        for idx in 0..self.children.len() {
+            if filter(&self.children[idx]) {
+                return Some(self.children.remove(idx));
+            }
+            if let Some(found) = self.children[idx].remove_first_matching_descendant(filter) {
+                self.children[idx].mark_modified();
+                return Some(found);
+            }
+        }
+        None
     }
 
     /// Removes all descendant parts matching `filter` (never removes `self`) and returns the
@@ -959,16 +1152,19 @@ impl Part {
 
     /// Serializes this part (headers, content, and children) into raw MIME bytes.
     ///
-    /// Unmodified parsed parts return their exact original bytes, preserving signatures and
-    /// formatting.
+    /// Unmodified, non-truncated parsed parts return their exact original bytes, preserving
+    /// signatures and formatting. Truncated parsed parts always serialize only the inspected
+    /// tree so uninspected trailing headers or parts are never silently forwarded; use
+    /// [`Self::original_bytes`] when archival raw bytes are explicitly needed.
     ///
     /// PHP equivalent: `IMessagePart::getStream()` / `__toString()`.
     pub fn to_mime_bytes(&self) -> Result<Vec<u8>, MailMimeError> {
         if !self.modified
+            && !self.is_truncated()
             && !self.any_descendant_modified()
             && let Some(ref orig) = self.original_raw
         {
-            return Ok(orig.clone());
+            return Ok(orig.as_slice().to_vec());
         }
 
         if matches!(self.kind, PartKind::UuEncoded) {
@@ -978,8 +1174,98 @@ impl Part {
             return Ok(encode_uuencode(&data, mode, filename).into_bytes());
         }
 
+        if self.is_multipart() {
+            let preamble_bytes: Option<&[u8]> = if let Some(ref edited) = self.edited_content {
+                Some(edited.as_slice())
+            } else if let Some(ref raw) = self.raw_body {
+                Some(raw.as_slice())
+            } else {
+                None
+            };
+
+            let mut child_buffers = Vec::with_capacity(self.children.len());
+            for child in &self.children {
+                child_buffers.push(child.to_mime_bytes()?);
+            }
+
+            let existing_boundary = self.header_parameter(HeaderConsts::CONTENT_TYPE, "boundary");
+            let boundary_valid_and_safe = existing_boundary.as_deref().is_some_and(|b| {
+                is_valid_rfc2046_boundary(b) && !boundary_collides(b, preamble_bytes, &child_buffers)
+            });
+
+            let (effective_boundary, rewritten_ct) = if boundary_valid_and_safe {
+                (existing_boundary.unwrap_or_default(), None)
+            } else {
+                let fresh = generate_boundary_avoiding(preamble_bytes, &child_buffers)?;
+                let ct_val = build_content_type_with_boundary(
+                    self.header(HeaderConsts::CONTENT_TYPE, 0).as_ref(),
+                    &self.content_type(),
+                    &fresh,
+                )?;
+                (fresh, Some(ct_val))
+            };
+
+            let mut out = Vec::new();
+            let mut emitted_ct = false;
+            for (name, val) in &self.raw_headers {
+                if let Some(ref new_ct) = rewritten_ct
+                    && !emitted_ct
+                    && name.eq_ignore_ascii_case(HeaderConsts::CONTENT_TYPE)
+                {
+                    validate_header_name(name)?;
+                    validate_header_value(name, new_ct)?;
+                    out.extend_from_slice(name.as_bytes());
+                    out.extend_from_slice(b": ");
+                    out.extend_from_slice(new_ct.as_bytes());
+                    out.extend_from_slice(b"\r\n");
+                    emitted_ct = true;
+                    continue;
+                }
+                validate_header_name(name)?;
+                validate_header_value(name, val)?;
+                out.extend_from_slice(name.as_bytes());
+                out.extend_from_slice(b": ");
+                out.extend_from_slice(val.as_bytes());
+                out.extend_from_slice(b"\r\n");
+            }
+            if let Some(ref new_ct) = rewritten_ct
+                && !emitted_ct
+            {
+                validate_header_value(HeaderConsts::CONTENT_TYPE, new_ct)?;
+                out.extend_from_slice(HeaderConsts::CONTENT_TYPE.as_bytes());
+                out.extend_from_slice(b": ");
+                out.extend_from_slice(new_ct.as_bytes());
+                out.extend_from_slice(b"\r\n");
+            }
+            out.extend_from_slice(b"\r\n");
+
+            let has_preamble = if let Some(preamble) = preamble_bytes {
+                out.extend_from_slice(preamble);
+                true
+            } else {
+                false
+            };
+
+            for (idx, child_bytes) in child_buffers.iter().enumerate() {
+                if idx > 0 || has_preamble {
+                    out.extend_from_slice(b"\r\n");
+                }
+                out.extend_from_slice(b"--");
+                out.extend_from_slice(effective_boundary.as_bytes());
+                out.extend_from_slice(b"\r\n");
+                out.extend_from_slice(child_bytes);
+            }
+            out.extend_from_slice(b"\r\n--");
+            out.extend_from_slice(effective_boundary.as_bytes());
+            out.extend_from_slice(b"--\r\n");
+
+            return Ok(out);
+        }
+
         let mut out = Vec::new();
         for (name, val) in &self.raw_headers {
+            validate_header_name(name)?;
+            validate_header_value(name, val)?;
             out.extend_from_slice(name.as_bytes());
             out.extend_from_slice(b": ");
             out.extend_from_slice(val.as_bytes());
@@ -987,65 +1273,31 @@ impl Part {
         }
         out.extend_from_slice(b"\r\n");
 
-        if self.is_multipart() {
-            let has_preamble = if let Some(ref edited) = self.edited_content {
-                out.extend_from_slice(edited);
-                true
-            } else if let Some(ref raw) = self.raw_body {
-                out.extend_from_slice(raw);
-                true
-            } else {
-                false
+        if let Some(ref edited) = self.edited_content {
+            let max = self.config.limits.max_decoded_part_bytes;
+            if edited.len() > max {
+                return Err(MailMimeError::DecodedSizeExceeded { limit: max });
+            }
+            let encoded_charset_bytes = match (self.edited_content_charset.as_deref(), self.charset()) {
+                (Some(from_cs), Some(to_cs)) if !from_cs.eq_ignore_ascii_case(&to_cs) => {
+                    let utf8 = decode_to_utf8_bounded(edited, from_cs, max, false)?;
+                    encode_from_utf8_bounded(&utf8, &to_cs, max, false)?
+                }
+                _ => edited.clone(),
             };
-            let boundary = self
-                .header_parameter(HeaderConsts::CONTENT_TYPE, "boundary")
-                .unwrap_or_else(|| "----=mmp_boundary".to_owned());
-            for (idx, child) in self.children.iter().enumerate() {
-                if idx > 0 || has_preamble {
-                    out.extend_from_slice(b"\r\n");
-                }
-                out.extend_from_slice(b"--");
-                out.extend_from_slice(boundary.as_bytes());
-                out.extend_from_slice(b"\r\n");
-                let child_bytes = child.to_mime_bytes()?;
-                out.extend_from_slice(&child_bytes);
-            }
-            out.extend_from_slice(b"\r\n--");
-            out.extend_from_slice(boundary.as_bytes());
-            out.extend_from_slice(b"--\r\n");
-        } else {
-            if let Some(ref edited) = self.edited_content {
-                let encoded_charset_bytes = match (self.edited_content_charset.as_deref(), self.charset()) {
-                    (Some(from_cs), Some(to_cs)) if !from_cs.eq_ignore_ascii_case(&to_cs) => {
-                        let utf8 = decode_to_utf8_bounded(
-                            edited,
-                            from_cs,
-                            self.config.limits.max_decoded_part_bytes,
-                            false,
-                        )?;
-                        encode_from_utf8_bounded(
-                            &utf8,
-                            &to_cs,
-                            self.config.limits.max_decoded_part_bytes,
-                            false,
-                        )?
-                    }
-                    _ => edited.clone(),
-                };
-                let cte = self.content_transfer_encoding();
-                let wire = encode_transfer_encoding(&encoded_charset_bytes, cte.as_deref());
-                out.extend_from_slice(&wire);
-            } else if let Some(ref raw) = self.raw_body {
-                out.extend_from_slice(raw);
-            }
+            let cte = self.content_transfer_encoding();
+            let wire = encode_transfer_encoding(&encoded_charset_bytes, cte.as_deref());
+            out.extend_from_slice(&wire);
+        } else if let Some(ref raw) = self.raw_body {
+            out.extend_from_slice(raw.as_slice());
+        }
 
-            // Non-MIME message with UUEncoded children.
-            for child in &self.children {
-                if !out.ends_with(b"\n") {
-                    out.extend_from_slice(b"\r\n");
-                }
-                out.extend_from_slice(&child.to_mime_bytes()?);
+        // Non-MIME message with UUEncoded children.
+        for child in &self.children {
+            if !out.ends_with(b"\n") {
+                out.extend_from_slice(b"\r\n");
             }
+            out.extend_from_slice(&child.to_mime_bytes()?);
         }
 
         Ok(out)
@@ -1173,9 +1425,56 @@ impl PartFilter {
     }
 }
 
-/// Generates a random MIME boundary string using CSPRNG (`getrandom`).
-pub(crate) fn generate_boundary(avoid_bytes: &[u8]) -> Result<String, MailMimeError> {
-    for _ in 0..8 {
+fn clean_uu_filename(filename: &str) -> String {
+    filename
+        .chars()
+        .map(|c| {
+            let cp = c as u32;
+            if cp < 0x20 || cp == 0x7F { ' ' } else { c }
+        })
+        .collect()
+}
+
+/// Validates a MIME boundary string against RFC 2046 §5.1.1 (`1..=70` bytes, `bchars`, not ending
+/// with a space).
+pub(crate) fn is_valid_rfc2046_boundary(boundary: &str) -> bool {
+    let bytes = boundary.as_bytes();
+    if bytes.is_empty() || bytes.len() > 70 || bytes[bytes.len() - 1] == b' ' {
+        return false;
+    }
+    bytes.iter().all(|&b| {
+        b.is_ascii_alphanumeric()
+            || matches!(
+                b,
+                b'\'' | b'(' | b')' | b'+' | b'_' | b',' | b'-' | b'.' | b'/' | b':' | b'=' | b'?' | b' '
+            )
+    })
+}
+
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+fn boundary_collides(boundary: &str, preamble: Option<&[u8]>, children: &[Vec<u8>]) -> bool {
+    let mut marker = Vec::with_capacity(boundary.len() + 2);
+    marker.extend_from_slice(b"--");
+    marker.extend_from_slice(boundary.as_bytes());
+    if let Some(p) = preamble
+        && contains_bytes(p, &marker)
+    {
+        return true;
+    }
+    children.iter().any(|c| contains_bytes(c, &marker))
+}
+
+fn generate_boundary_avoiding(
+    preamble: Option<&[u8]>,
+    children: &[Vec<u8>],
+) -> Result<String, MailMimeError> {
+    for _ in 0..16 {
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|e| MailMimeError::BoundaryGeneration {
             detail: e.to_string(),
@@ -1186,17 +1485,47 @@ pub(crate) fn generate_boundary(avoid_bytes: &[u8]) -> Result<String, MailMimeEr
             let _ = write!(&mut hex, "{b:02x}");
         }
         let candidate = format!("----=_Part_{hex}");
-        if avoid_bytes.is_empty()
-            || !avoid_bytes
-                .windows(candidate.len())
-                .any(|w| w == candidate.as_bytes())
-        {
+        if !boundary_collides(&candidate, preamble, children) {
             return Ok(candidate);
         }
     }
     Err(MailMimeError::BoundaryGeneration {
         detail: "boundary collision after retries".to_owned(),
     })
+}
+
+fn build_content_type_with_boundary(
+    existing_header: Option<&Header>,
+    media_type: &str,
+    boundary: &str,
+) -> Result<String, MailMimeError> {
+    validate_mime_token(media_type, "content_type")?;
+    let mut out = media_type.to_owned();
+    if let Some(hdr) = existing_header {
+        for param in hdr.parameters() {
+            if param.name.eq_ignore_ascii_case("boundary") {
+                continue;
+            }
+            validate_mime_token(&param.name, "parameter name")?;
+            out.push_str("; ");
+            out.push_str(&param.name);
+            out.push('=');
+            out.push_str(&quote_mime_param(&param.value)?);
+        }
+    }
+    out.push_str("; boundary=");
+    out.push_str(&quote_mime_param(boundary)?);
+    Ok(out)
+}
+
+/// Generates a random MIME boundary string using CSPRNG (`getrandom`).
+pub(crate) fn generate_boundary(avoid_bytes: &[u8]) -> Result<String, MailMimeError> {
+    let avoid = if avoid_bytes.is_empty() {
+        None
+    } else {
+        Some(avoid_bytes)
+    };
+    generate_boundary_avoiding(avoid, &[])
 }
 
 /// Ensures a part has a `MIME-Version: 1.0` header when promoted to MIME.

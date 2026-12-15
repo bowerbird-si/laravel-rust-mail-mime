@@ -9,7 +9,7 @@ use std::path::Path;
 use crate::error::{Diagnostic, DiagnosticLevel, MailMimeError};
 use crate::filename::sanitize_filename;
 use crate::header::{Header, HeaderConsts, HeaderKind};
-use crate::limits::{DEFAULT_CHARSET, ParserConfig};
+use crate::limits::{DEFAULT_CHARSET, DecodeBudget, ParserConfig};
 use crate::part::{
     Part, PartFilter, PartKind, default_text_charset, ensure_mime_version, generate_boundary,
     quote_mime_param, validate_mime_token,
@@ -62,6 +62,55 @@ impl Message {
     /// PHP equivalent: `Message::from($resource, true)`.
     pub fn from_reader<R: Read>(reader: R) -> Result<Self, MailMimeError> {
         crate::parser::MailMimeParser::new().parse_reader(reader)
+    }
+
+    /// Returns true if parser resource limits truncated any headers, children, or nesting depth
+    /// in this message.
+    #[must_use]
+    pub fn is_truncated(&self) -> bool {
+        self.root.is_truncated()
+    }
+
+    /// Returns the original raw wire bytes captured when this message was parsed, if unmodified.
+    ///
+    /// Unlike [`Self::to_mime_bytes`], this explicitly exposes raw archival bytes even if lenient
+    /// parsing truncated part of the message tree.
+    #[must_use]
+    pub fn original_bytes(&self) -> Option<&[u8]> {
+        self.root.original_bytes()
+    }
+
+    /// Returns the parent of `target` within this message tree, or `None` if `target` is the root
+    /// or does not belong to this message.
+    ///
+    /// PHP equivalent: `IMessagePart::getParent()`.
+    #[must_use]
+    pub fn parent_of(&self, target: &Part) -> Option<&Part> {
+        self.root.parent_of(target)
+    }
+
+    /// Creates a [`DecodeBudget`] initialized from this message's configured
+    /// [`ParserLimits::max_total_decoded_bytes`](crate::ParserLimits::max_total_decoded_bytes).
+    #[must_use]
+    pub fn decode_budget(&self) -> DecodeBudget {
+        DecodeBudget::from_limits(&self.root.config.limits)
+    }
+
+    /// Decodes every attachment in this message under a single cumulative [`DecodeBudget`].
+    ///
+    /// Each attachment draws from `budget` (respecting both the per-part cap and the remaining
+    /// cumulative allowance). Repeated calls draw again from the supplied `budget`.
+    pub fn decode_all_attachments_bounded(
+        &self,
+        budget: &mut DecodeBudget,
+    ) -> Result<Vec<(&Part, Vec<u8>)>, MailMimeError> {
+        let attachments = self.all_attachment_parts();
+        let mut out = Vec::with_capacity(attachments.len());
+        for part in attachments {
+            let bytes = part.binary_content_with_budget(budget)?.unwrap_or_default();
+            out.push((part, bytes));
+        }
+        Ok(out)
     }
 
     /// Returns a reference to the root [`Part`].
@@ -433,14 +482,29 @@ impl Message {
     }
 
     /// Returns the signed body part (1st child) with all non-CRLF line endings normalized to CRLF
-    /// for signature calculation or verification.
+    /// as exact bytes, preserving all non-line-ending octets for cryptographic verification.
     ///
-    /// PHP equivalent: `IMessage::getSignedMessageAsString()`.
-    pub fn signed_message_string(&self) -> Result<Option<String>, MailMimeError> {
+    /// Prefer this method over [`Self::signed_message_string`] when verifying PGP/MIME or S/MIME
+    /// signatures.
+    pub fn signed_message_canonical_bytes(&self) -> Result<Option<Vec<u8>>, MailMimeError> {
         let Some(bytes) = self.signed_message_bytes()? else {
             return Ok(None);
         };
-        let normalized = normalize_crlf(&bytes);
+        Ok(Some(normalize_crlf(&bytes)))
+    }
+
+    /// Returns the signed body part (1st child) with all non-CRLF line endings normalized to CRLF
+    /// decoded lossily as UTF-8.
+    ///
+    /// Warning: non-UTF-8 octets are replaced with `U+FFFD`. Use
+    /// [`Self::signed_message_canonical_bytes`] for cryptographic signature calculation or
+    /// verification.
+    ///
+    /// PHP equivalent: `IMessage::getSignedMessageAsString()`.
+    pub fn signed_message_string(&self) -> Result<Option<String>, MailMimeError> {
+        let Some(normalized) = self.signed_message_canonical_bytes()? else {
+            return Ok(None);
+        };
         Ok(Some(String::from_utf8_lossy(&normalized).into_owned()))
     }
 
@@ -499,6 +563,7 @@ impl Message {
         body_part.edited_content = self.root.edited_content.take();
         body_part.edited_content_charset = self.root.edited_content_charset.take();
         body_part.children = std::mem::take(&mut self.root.children);
+        normalize_signed_part_encoding(&mut body_part)?;
         body_part.mark_modified();
 
         let body_bytes = body_part.to_mime_bytes()?;
@@ -506,7 +571,9 @@ impl Message {
 
         let mut sig_part = Part::new_mime_with_config(self.root.config.clone());
         sig_part.set_raw_header(HeaderConsts::CONTENT_TYPE, Some(protocol), 0)?;
-        sig_part.set_content(Vec::new(), DEFAULT_CHARSET);
+        // Match PHP `PrivacyHelper::setAsMultipartSigned()` which initializes the signature part
+        // placeholder to `"Empty"` until `set_signature()` supplies the real signature.
+        sig_part.set_content(b"Empty".to_vec(), DEFAULT_CHARSET);
 
         self.root.raw_headers = envelope_headers;
         self.root.kind = PartKind::Mime;
@@ -776,6 +843,10 @@ impl Message {
         let safe_filename = filename.and_then(sanitize_filename);
 
         let data_vec = data.into();
+        let max_part = self.root.config.limits.max_decoded_part_bytes;
+        if data_vec.len() > max_part {
+            return Err(MailMimeError::DecodedSizeExceeded { limit: max_part });
+        }
         let mut att = Part::new_mime_with_config(self.root.config.clone());
         let ct_val = match safe_filename.as_deref() {
             Some(fname) => format!("{mime_type}; name={}", quote_mime_param(fname)?),
@@ -788,9 +859,9 @@ impl Message {
         att.set_raw_header(HeaderConsts::CONTENT_TYPE, Some(&ct_val), 0)?;
         att.set_raw_header(HeaderConsts::CONTENT_DISPOSITION, Some(&cd_val), 0)?;
         att.set_raw_header(HeaderConsts::CONTENT_TRANSFER_ENCODING, Some(encoding), 0)?;
-        att.set_binary_content(data_vec.clone());
 
         if self.root.content_type() == "multipart/mixed" {
+            att.set_binary_content(data_vec);
             self.root.children.push(att);
         } else {
             let existing = if self.root.has_content() || !self.root.children.is_empty() {
@@ -799,6 +870,7 @@ impl Message {
                 None
             };
             let boundary = generate_boundary(&data_vec)?;
+            att.set_binary_content(data_vec);
             ensure_mime_version(&mut self.root);
             let mp_ct = format!("multipart/mixed; boundary={}", quote_mime_param(&boundary)?);
             self.root
@@ -935,6 +1007,38 @@ fn normalize_crlf(input: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Converts any `8bit` transfer encoding inside a signed entity to a 7-bit-safe encoding
+/// (`quoted-printable` for text parts, `base64` for binary parts), decoding with the existing
+/// transfer encoding BEFORE switching the header so bytes are never corrupted.
+///
+/// Matches PHP `PrivacyHelper::setAsMultipartSigned()` and RFC 3156 / RFC 8551 recommendations.
+fn normalize_signed_part_encoding(part: &mut Part) -> Result<(), MailMimeError> {
+    if !part.is_multipart()
+        && part
+            .content_transfer_encoding()
+            .as_deref()
+            .is_some_and(|cte| cte.eq_ignore_ascii_case("8bit"))
+        && let Some(decoded) = part.binary_content()?
+    {
+        let existing_charset = part.charset();
+        let target_cte = if part.is_text_part() {
+            "quoted-printable"
+        } else {
+            "base64"
+        };
+        part.set_raw_header(HeaderConsts::CONTENT_TRANSFER_ENCODING, Some(target_cte), 0)?;
+        if let Some(cs) = existing_charset {
+            part.set_content(decoded, cs);
+        } else {
+            part.set_binary_content(decoded);
+        }
+    }
+    for child in &mut part.children {
+        normalize_signed_part_encoding(child)?;
+    }
+    Ok(())
+}
+
 fn extract_root_as_child(root: &mut Part) -> Result<Part, MailMimeError> {
     let mut child = Part::new_mime_with_config(root.config.clone());
     let mut content_headers = Vec::new();
@@ -947,6 +1051,7 @@ fn extract_root_as_child(root: &mut Part) -> Result<Part, MailMimeError> {
         }
     }
     if content_headers.is_empty() {
+        validate_mime_token(&root.fallback_charset, "charset")?;
         content_headers.push((
             HeaderConsts::CONTENT_TYPE.to_owned(),
             format!("text/plain; charset={}", root.fallback_charset),
