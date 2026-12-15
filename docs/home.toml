@@ -1,0 +1,81 @@
+tagline = "Rust port of zbateson/mail-mime-parser: streaming MIME email parser and message editor for Laravel for Rust."
+lead = "Parses RFC 5322 headers, RFC 2047 encoded words, RFC 2231 parameters, multipart MIME trees, UUEncoded parts, transfer encodings, and character sets with bounded resource limits, sanitised filenames, and Laravel request and storage integration. Verified against 88 PHP-generated fixtures."
+install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-mail-mime laravel-rust-mail-mime"
+
+[[feature]]
+title = "RFC 5322, 2047, and 2231 headers"
+text = "Parses address lists and groups, dates, Received traces, message IDs, encoded words, and RFC 2231 parameter continuations and charsets."
+
+[[feature]]
+title = "Multipart trees and transfer encodings"
+text = "Walks mixed, alternative, related, signed, and UUEncoded trees with bounded base64, quoted-printable, uuencode, and multi-charset decoding."
+
+[[feature]]
+title = "Edit and re-serialize"
+text = "Mutates headers, text and HTML bodies, attachments, and multipart/signed envelopes while preserving exact bytes of unmodified parsed parts."
+
+[[feature]]
+title = "Hardened for untrusted mail"
+text = "Bounds nesting depth, part counts, header budgets, and decoded sizes, sanitises attachment filenames, never fetches external references, and forbids unsafe code."
+
+[[feature]]
+title = "Laravel request and storage adapter"
+text = "Streams incoming HTTP request bodies or stored disk files into the parser and saves sanitised, deduplicated attachments onto Laravel storage disks."
+
+[[feature]]
+title = "Framework-free core and PHP parity"
+text = "Use laravel-rust-mail-mime-core without Laravel, backed by 88 PHP 8.5 conformance fixtures and three libFuzzer targets."
+
+[[example]]
+title = "Parse headers, bodies, and attachments"
+text = "Decode RFC 2047 headers, read inline text, and inspect sanitised attachments."
+lang = "rust"
+code = """
+use laravel_rust_mail_mime::{HeaderConsts, MailMimeError, MailMimeParser};
+
+fn inspect(raw: &str) -> Result<(), MailMimeError> {
+    let message = MailMimeParser::new().parse_str(raw)?;
+    let subject = message.subject().unwrap_or_default();
+    let from = message
+        .header(HeaderConsts::FROM, 0)
+        .map(|h| h.decoded_value())
+        .unwrap_or_default();
+    let text = message.text_content(0)?.unwrap_or_default();
+    println!("{subject} from {from}: {text}");
+    Ok(())
+}
+"""
+
+[[example]]
+title = "Ingest an HTTP request and store attachments"
+text = "Read a bounded Laravel Request body and write sanitised attachments to a Disk."
+lang = "rust"
+code = """
+use laravel::http::Request;
+use laravel::storage::Disk;
+use laravel_rust_mail_mime::{AdapterError, MailMimeService, StoredPart};
+
+async fn ingest(
+    service: &MailMimeService,
+    request: Request,
+    disk: &Disk,
+) -> Result<Vec<StoredPart>, AdapterError> {
+    let message = service.parse_request(request).await?;
+    service.store_attachments(&message, disk, "inbound/attachments").await
+}
+"""
+
+[[example]]
+title = "Edit content and re-serialize"
+text = "Update headers, add an HTML alternative, attach a file, and serialize back to RFC 5322."
+lang = "rust"
+code = """
+use laravel_rust_mail_mime::{MailMimeError, MailMimeParser};
+
+fn add_html_and_csv(raw: &str, csv: Vec<u8>) -> Result<String, MailMimeError> {
+    let mut message = MailMimeParser::new().parse_str(raw)?;
+    message.set_html_part("<p>See attached report.</p>", "UTF-8")?;
+    message.add_attachment_part(csv, "text/csv", Some("report.csv"), "attachment", "base64")?;
+    message.to_mime_string()
+}
+"""
