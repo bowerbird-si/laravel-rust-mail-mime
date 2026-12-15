@@ -19,10 +19,39 @@ laravel-rust-mail-mime = { git = "https://github.com/bowerbird-si/laravel-rust-m
 ```
 
 ```rust
-//! Quick start: the README shows this program, and CI builds and runs it.
+//! Quick start: parse a multipart MIME email, inspect headers and attachments, edit content,
+//! and re-serialize.
 
-fn main() {
-    println!("laravel-rust-mail-mime {}", laravel_rust_mail_mime::version());
+use laravel_rust_mail_mime::{HeaderConsts, MailMimeError, MailMimeParser};
+
+fn main() -> Result<(), MailMimeError> {
+    let raw = "From: Alice Example <alice@example.com>\r\n\
+               To: Bob Example <bob@example.test>\r\n\
+               Subject: =?UTF-8?Q?Caf=C3=A9_report?=\r\n\
+               MIME-Version: 1.0\r\n\
+               Content-Type: multipart/mixed; boundary=\"mix-1\"\r\n\r\n\
+               --mix-1\r\n\
+               Content-Type: text/plain; charset=UTF-8\r\n\r\n\
+               Hello Bob, see the attached CSV.\r\n\
+               --mix-1\r\n\
+               Content-Type: text/csv; name=\"report.csv\"\r\n\
+               Content-Disposition: attachment; filename=\"report.csv\"\r\n\
+               Content-Transfer-Encoding: base64\r\n\r\n\
+               aWQsbmFtZQoxLGFscGhhCg==\r\n\
+               --mix-1--\r\n";
+
+    let mut message = MailMimeParser::new().parse_str(raw)?;
+    println!("Subject: {}", message.subject().unwrap_or_default());
+    if let Some(from) = message.header(HeaderConsts::FROM, 0) {
+        println!("From: {}", from.decoded_value());
+    }
+    println!("Text: {}", message.text_content(0)?.unwrap_or_default().trim());
+    println!("Attachments: {}", message.attachment_count());
+
+    message.set_html_part("<p>Hello Bob, see the attached CSV.</p>", "UTF-8")?;
+    let serialized = message.to_mime_string()?;
+    println!("Re-serialized bytes: {}", serialized.len());
+    Ok(())
 }
 ```
 
@@ -67,12 +96,12 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-mail-mime/blob/main
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-mail-mime` | none | — | — | 1.99 |
+| `laravel-rust-mail-mime` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
 | `laravel-rust-mail-mime-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-25 tests · 88 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
+28 tests · 88 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

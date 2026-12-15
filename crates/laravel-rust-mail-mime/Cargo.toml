@@ -3,8 +3,8 @@ name = "laravel-rust-mail-mime"
 description = "Rust port of zbateson/mail-mime-parser: streaming MIME email parser and message editor. Community package, not affiliated with Laravel."
 documentation = "https://docs.rs/laravel-rust-mail-mime"
 readme = "README.md"
-keywords = ["laravel", "mail-mime", "mail-mime-parser", "zbateson"]
-categories = ["web-programming"]
+keywords = ["laravel", "mail-mime", "mail-mime-parser", "zbateson", "mime"]
+categories = ["web-programming", "email"]
 include = ["src/**", "examples/**", "README.md", "LICENSE", "NOTICE", "LICENSES/**", "Cargo.toml"]
 version.workspace = true
 edition.workspace = true
@@ -15,6 +15,14 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+http-body-util.workspace = true
+laravel-rust.workspace = true
+laravel-rust-mail-mime-core = { version = "0.1.0", path = "../laravel-rust-mail-mime-core" }
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true
