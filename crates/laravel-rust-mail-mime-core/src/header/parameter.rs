@@ -28,6 +28,8 @@ pub struct ParsedParameterHeader {
     pub value: Option<String>,
     /// Ordered list of decoded parameters (continuations merged).
     pub parameters: Vec<Parameter>,
+    /// Lowercased names of ordinary parameters that appeared more than once on the wire.
+    duplicate_parameters: Vec<String>,
 }
 
 impl ParsedParameterHeader {
@@ -37,6 +39,15 @@ impl ParsedParameterHeader {
     #[must_use]
     pub fn has_parameter(&self, name: &str) -> bool {
         self.parameters.iter().any(|p| p.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Returns true if parameter `name` (case-insensitive) appeared more than once on the wire
+    /// (for example, ambiguous repeated `boundary=` parameters).
+    #[must_use]
+    pub fn has_duplicate_parameter(&self, name: &str) -> bool {
+        self.duplicate_parameters
+            .iter()
+            .any(|p| p.eq_ignore_ascii_case(name))
     }
 
     /// Returns the decoded value for parameter `name` (case-insensitive), or `None`.
@@ -80,6 +91,8 @@ pub fn parse_parameter_header(uncommented: &str) -> ParsedParameterHeader {
     let mut value: Option<String> = None;
     let mut ordered_keys: Vec<String> = Vec::new();
     let mut seen_keys: HashSet<String> = HashSet::new();
+    let mut duplicate_set: HashSet<String> = HashSet::new();
+    let mut duplicate_parameters: Vec<String> = Vec::new();
     let mut simple_params: BTreeMap<String, (String, String)> = BTreeMap::new();
     let mut continuations: BTreeMap<String, (String, Vec<ContinuationChunk>)> = BTreeMap::new();
 
@@ -122,11 +135,22 @@ pub fn parse_parameter_header(uncommented: &str) -> ParsedParameterHeader {
                 if seen_keys.insert(lower.clone()) {
                     ordered_keys.push(lower.clone());
                 }
+                if simple_params.contains_key(&lower) && duplicate_set.insert(lower.clone()) {
+                    duplicate_parameters.push(lower.clone());
+                }
                 simple_params.insert(lower, (name_trim.to_owned(), decoded));
             }
         } else if idx == 0 && value.is_none() {
             let unquoted = unquote_param_value(trimmed);
             value = Some(decode_encoded_words(&unquoted));
+        }
+    }
+
+    // Also flag when both a continuation (`boundary*`) and an ordinary (`boundary`) parameter
+    // exist for the same key.
+    for key in continuations.keys() {
+        if simple_params.contains_key(key) && duplicate_set.insert(key.clone()) {
+            duplicate_parameters.push(key.clone());
         }
     }
 
@@ -147,7 +171,11 @@ pub fn parse_parameter_header(uncommented: &str) -> ParsedParameterHeader {
         }
     }
 
-    ParsedParameterHeader { value, parameters }
+    ParsedParameterHeader {
+        value,
+        parameters,
+        duplicate_parameters,
+    }
 }
 
 fn parse_rfc2231_key(name: &str) -> Option<(&str, Option<usize>, bool)> {

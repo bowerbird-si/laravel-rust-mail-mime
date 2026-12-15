@@ -36,23 +36,33 @@ pub fn sanitize_filename(raw: &str) -> Option<String> {
         && candidate.as_bytes()[0].is_ascii_alphabetic()
         && candidate.as_bytes()[1] == b':'
     {
-        candidate = candidate[2..].trim();
+        candidate = &candidate[2..];
     }
 
-    // Strip leading dots so dotfiles (`.htaccess`, `.env`) and dot-only segments (`...`) cannot
-    // become hidden storage keys.
-    candidate = candidate.trim_start_matches('.').trim();
+    // Iteratively strip leading whitespace and dots so alternating patterns like `" . .htaccess"`
+    // cannot leave a leading dot behind.
+    candidate = strip_leading_dots_and_ws(candidate);
 
     if candidate.is_empty() || candidate == "." || candidate == ".." {
         return None;
     }
 
     let truncated = truncate_utf8(candidate, MAX_FILENAME_BYTES);
-    let final_name = truncated.trim_start_matches('.').trim();
-    if final_name.is_empty() || final_name == "." || final_name == ".." {
+    let final_name = strip_leading_dots_and_ws(truncated);
+    if final_name.is_empty() || final_name == "." || final_name == ".." || final_name.starts_with('.') {
         return None;
     }
     Some(final_name.to_owned())
+}
+
+fn strip_leading_dots_and_ws(mut s: &str) -> &str {
+    loop {
+        let next = s.trim().trim_start_matches('.');
+        if next == s {
+            return next;
+        }
+        s = next;
+    }
 }
 
 fn truncate_utf8(s: &str, max_bytes: usize) -> &str {

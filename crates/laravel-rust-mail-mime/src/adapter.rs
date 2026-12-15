@@ -117,16 +117,17 @@ impl MailMimeService {
         self.parse_stored_file(&disk, path).await
     }
 
-    /// Extracts a single MIME [`Part`] and writes its bytes onto `disk` under `directory`.
+    /// Extracts a single MIME [`Part`] and writes its bytes onto `disk` under a fresh 128-bit
+    /// CSPRNG subdirectory beneath `directory` (`<directory>/<batch-id>/<filename>`).
     ///
-    /// - Enforces [`MailMimeConfig::max_decoded_part_bytes`] even if `part` was parsed with looser
-    ///   core limits.
+    /// - Enforces [`MailMimeConfig::max_decoded_part_bytes`] incrementally while producing bytes,
+    ///   even if `part` was parsed with looser core limits.
     /// - For multipart parts (such as attached `multipart/*` containers), exports the complete
-    ///   serialized MIME entity rather than an empty/preamble-only body.
+    ///   bounded MIME entity rather than an empty/preamble-only body.
     /// - Uses `filename_override` (sanitised) when provided, otherwise falls back to the part's
     ///   sanitised [`Part::filename`], and finally `"part.bin"`.
-    /// - If the target key already exists on `disk`, deduplicates the stored key (`name-2.ext`,
-    ///   ...) so existing files are never silently overwritten.
+    /// - Writing into a fresh CSPRNG namespace eliminates concurrent `exists`/`put` overwrite
+    ///   races while [`StoredPart::filename`] retains the sanitised display name.
     pub async fn store_part(
         &self,
         part: &Part,
@@ -142,14 +143,16 @@ impl MailMimeService {
         let bytes = extract_part_storage_bytes(part, self.config.max_decoded_part_bytes)?;
         let size_bytes = bytes.len();
 
-        let (stored_name, full_path) = allocate_non_existing_path(disk, &dir, &display_name).await?;
+        let batch_id = generate_batch_id()?;
+        let batch_dir = join_disk_path(&dir, &batch_id);
+        let full_path = join_disk_path(&batch_dir, &display_name);
         disk.put(&full_path, bytes)
             .await
             .map_err(|err| AdapterError::Storage(err.to_string()))?;
 
         Ok(StoredPart {
             path: full_path,
-            filename: stored_name,
+            filename: display_name,
             content_type: part.content_type(),
             size_bytes,
         })
@@ -291,16 +294,7 @@ pub async fn store_attachments(
 }
 
 fn extract_part_storage_bytes(part: &Part, max_bytes: usize) -> Result<Vec<u8>, AdapterError> {
-    if part.is_multipart() {
-        let entity = part.to_mime_bytes()?;
-        if entity.len() > max_bytes {
-            return Err(AdapterError::Core(MailMimeError::DecodedSizeExceeded {
-                limit: max_bytes,
-            }));
-        }
-        return Ok(entity);
-    }
-    Ok(part.binary_content_with_limit(max_bytes)?.unwrap_or_default())
+    Ok(part.attachment_bytes_with_limit(max_bytes)?)
 }
 
 fn generate_batch_id() -> Result<String, AdapterError> {
@@ -315,38 +309,6 @@ fn generate_batch_id() -> Result<String, AdapterError> {
         let _ = write!(&mut hex, "{b:02x}");
     }
     Ok(hex)
-}
-
-async fn allocate_non_existing_path(
-    disk: &Disk,
-    dir: &str,
-    base: &str,
-) -> Result<(String, String), AdapterError> {
-    let initial_path = join_disk_path(dir, base);
-    if !disk
-        .exists(&initial_path)
-        .await
-        .map_err(|err| AdapterError::Storage(err.to_string()))?
-    {
-        return Ok((base.to_owned(), initial_path));
-    }
-
-    for counter in 2usize..=1000 {
-        let candidate = suffixed_filename(base, &format!("-{counter}"));
-        let full_path = join_disk_path(dir, &candidate);
-        if !disk
-            .exists(&full_path)
-            .await
-            .map_err(|err| AdapterError::Storage(err.to_string()))?
-        {
-            return Ok((candidate, full_path));
-        }
-    }
-
-    let nonce = generate_batch_id()?;
-    let candidate = suffixed_filename(base, &format!("-{}", &nonce[..12]));
-    let full_path = join_disk_path(dir, &candidate);
-    Ok((candidate, full_path))
 }
 
 async fn read_bounded_body(mut body: Body, cap: usize) -> Result<Vec<u8>, AdapterError> {
@@ -421,6 +383,16 @@ fn suffixed_filename(base: &str, suffix: &str) -> String {
         _ => (base, None),
     };
     let ext_total = ext.map_or(0, |e| e.len() + 1);
+    if ext_total + suffix.len() >= MAX_FILENAME_BYTES {
+        // Extension alone leaves no room for a stem; truncate the full base to leave room for
+        // `suffix` and guarantee total length <= MAX_FILENAME_BYTES.
+        let max_prefix = MAX_FILENAME_BYTES.saturating_sub(suffix.len());
+        let mut end = base.len().min(max_prefix);
+        while end > 0 && !base.is_char_boundary(end) {
+            end -= 1;
+        }
+        return format!("{}{suffix}", &base[..end]);
+    }
     let max_stem = MAX_FILENAME_BYTES.saturating_sub(suffix.len() + ext_total);
     let mut end = stem.len().min(max_stem);
     while end > 0 && !stem.is_char_boundary(end) {

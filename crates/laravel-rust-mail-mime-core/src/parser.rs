@@ -174,20 +174,36 @@ fn parse_root_part(span: &ByteSpan, state: &mut ParseState<'_>) -> Part {
         return part;
     }
 
-    if has_mime_header
-        && part.is_multipart()
-        && let Some(boundary) = part.header_parameter(HeaderConsts::CONTENT_TYPE, "boundary")
-        && !boundary.is_empty()
-    {
-        let mut children = Vec::new();
-        let (preamble, mp_truncated) =
-            parse_multipart_body(&body_span, &boundary, 1, state, &mut children, &mut errors);
-        truncated |= mp_truncated;
-        part.raw_body = preamble;
-        part.children = children;
-        part.truncated = truncated;
-        part.errors = errors;
-        return part;
+    if has_mime_header && part.is_multipart() {
+        if part
+            .header(HeaderConsts::CONTENT_TYPE, 0)
+            .is_some_and(|h| h.has_duplicate_parameter("boundary"))
+        {
+            let msg = "Ambiguous duplicate boundary parameter in Content-Type".to_owned();
+            errors.push(Diagnostic::new(
+                msg.clone(),
+                DiagnosticLevel::Warning,
+                HeaderConsts::CONTENT_TYPE,
+            ));
+            state.record_structural_error(msg);
+            if state.should_abort() {
+                part.errors = errors;
+                return part;
+            }
+        }
+        if let Some(boundary) = part.header_parameter(HeaderConsts::CONTENT_TYPE, "boundary")
+            && !boundary.is_empty()
+        {
+            let mut children = Vec::new();
+            let (preamble, mp_truncated) =
+                parse_multipart_body(&body_span, &boundary, 1, state, &mut children, &mut errors);
+            truncated |= mp_truncated;
+            part.raw_body = preamble;
+            part.children = children;
+            part.truncated = truncated;
+            part.errors = errors;
+            return part;
+        }
     }
 
     if !has_mime_header {
@@ -241,40 +257,56 @@ fn parse_mime_child_part(span: &ByteSpan, depth: usize, state: &mut ParseState<'
         return part;
     }
 
-    if part.is_multipart()
-        && let Some(boundary) = part.header_parameter(HeaderConsts::CONTENT_TYPE, "boundary")
-        && !boundary.is_empty()
-    {
-        if depth >= state.config.limits.max_part_depth {
-            let max_depth = state.config.limits.max_part_depth;
+    if part.is_multipart() {
+        if part
+            .header(HeaderConsts::CONTENT_TYPE, 0)
+            .is_some_and(|h| h.has_duplicate_parameter("boundary"))
+        {
+            let msg = "Ambiguous duplicate boundary parameter in Content-Type".to_owned();
             errors.push(Diagnostic::new(
-                format!("Maximum MIME part nesting depth ({max_depth}) exceeded"),
-                DiagnosticLevel::Error,
-                "MimeParser",
+                msg.clone(),
+                DiagnosticLevel::Warning,
+                HeaderConsts::CONTENT_TYPE,
             ));
-            state.record_limit_error("part_depth", max_depth);
-            part.truncated = true;
-            if !body_span.is_empty() {
-                part.raw_body = Some(body_span);
+            state.record_structural_error(msg);
+            if state.should_abort() {
+                part.errors = errors;
+                return part;
             }
+        }
+        if let Some(boundary) = part.header_parameter(HeaderConsts::CONTENT_TYPE, "boundary")
+            && !boundary.is_empty()
+        {
+            if depth >= state.config.limits.max_part_depth {
+                let max_depth = state.config.limits.max_part_depth;
+                errors.push(Diagnostic::new(
+                    format!("Maximum MIME part nesting depth ({max_depth}) exceeded"),
+                    DiagnosticLevel::Error,
+                    "MimeParser",
+                ));
+                state.record_limit_error("part_depth", max_depth);
+                part.truncated = true;
+                // Do not copy uninspected nested subtree bytes into `raw_body`; callers wanting
+                // archival wire bytes can explicitly read `original_bytes()`.
+                part.errors = errors;
+                return part;
+            }
+            let mut children = Vec::new();
+            let (preamble, mp_truncated) = parse_multipart_body(
+                &body_span,
+                &boundary,
+                depth + 1,
+                state,
+                &mut children,
+                &mut errors,
+            );
+            truncated |= mp_truncated;
+            part.raw_body = preamble;
+            part.children = children;
+            part.truncated = truncated;
             part.errors = errors;
             return part;
         }
-        let mut children = Vec::new();
-        let (preamble, mp_truncated) = parse_multipart_body(
-            &body_span,
-            &boundary,
-            depth + 1,
-            state,
-            &mut children,
-            &mut errors,
-        );
-        truncated |= mp_truncated;
-        part.raw_body = preamble;
-        part.children = children;
-        part.truncated = truncated;
-        part.errors = errors;
-        return part;
     }
 
     if !body_span.is_empty() {
@@ -548,12 +580,8 @@ fn parse_multipart_body(
 
     let mut truncated = false;
     while !is_closing {
-        let next_hit = find_next_boundary(body, part_start, &marker);
-        let raw_end = match next_hit {
-            Some((next_line_start, _, _)) => strip_preceding_eol(body, next_line_start),
-            None => body.len(),
-        };
-
+        // Enforce `max_part_count` BEFORE scanning ahead for the next delimiter so scanning stops
+        // immediately at the cap.
         if state.part_count >= state.config.limits.max_part_count {
             let max_parts = state.config.limits.max_part_count;
             errors.push(Diagnostic::new(
@@ -566,6 +594,12 @@ fn parse_multipart_body(
             break;
         }
         state.part_count += 1;
+
+        let next_hit = find_next_boundary(body, part_start, &marker);
+        let raw_end = match next_hit {
+            Some((next_line_start, _, _)) => strip_preceding_eol(body, next_line_start),
+            None => body.len(),
+        };
 
         let child_span = if part_start <= raw_end {
             body_span.subslice(part_start..raw_end)

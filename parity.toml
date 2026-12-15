@@ -128,15 +128,23 @@ tests = [
 
 [[ability]]
 id = "header.generic"
-upstream = "GenericHeader (getName, getValue, getRawValue, getDecodedValue, getParts, getAllParts, getComments, __toString)"
+upstream = "GenericHeader (getName, getValue, getRawValue, getDecodedValue, getComments, __toString)"
 status = "covered"
 core = true
 tests = [
   "crates/laravel-rust-mail-mime-core/tests/conformance.rs::conformance_headers",
-  "crates/laravel-rust-mail-mime-core/tests/security.rs::header_parts_parent_lookup_stream_attach_and_descendant_remove",
   "conformance/cases/headers.json#header-generic-basic",
   "conformance/cases/headers.json#header-generic-comments-nested",
   "conformance/cases/headers.json#header-generic-quoted-string",
+]
+
+[[ability]]
+id = "header.part_tree"
+upstream = "IHeader::getParts() and getAllParts() nested ContainerPart/Token AST"
+status = "diverged"
+reason = "Header::parts() and Header::all_parts() expose a flat Vec<HeaderPart> (Literal and Comment variants) instead of PHP's nested ContainerPart/Token tree; getValue(), getDecodedValue(), and getComments() match PHP."
+tests = [
+  "crates/laravel-rust-mail-mime-core/tests/security.rs::header_parts_parent_lookup_stream_attach_and_descendant_remove",
 ]
 
 [[ability]]

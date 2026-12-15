@@ -552,7 +552,7 @@ impl Part {
         Ok(Some(converted))
     }
 
-    fn effective_source_charset(&self) -> Option<String> {
+    pub(crate) fn effective_source_charset(&self) -> Option<String> {
         if let Some(ref edited_cs) = self.edited_content_charset {
             return Some(edited_cs.clone());
         }
@@ -1150,32 +1150,145 @@ impl Part {
     // Serialization
     // -----------------------------------------------------------------------
 
+    /// Extracts the exportable bytes for an attachment part under `max_bytes`.
+    ///
+    /// - For attached multipart containers (`is_multipart()`), serializes the complete bounded
+    ///   MIME entity incrementally up to `max_bytes` so nested children are preserved and caps are
+    ///   enforced before full allocation.
+    /// - For leaf parts, decodes binary content with [`Self::binary_content_with_limit`].
+    pub fn attachment_bytes_with_limit(&self, max_bytes: usize) -> Result<Vec<u8>, MailMimeError> {
+        let effective_limit = max_bytes.min(self.config.limits.max_decoded_part_bytes);
+        if self.is_multipart() {
+            return self.to_mime_bytes_with_limit(effective_limit);
+        }
+        Ok(self
+            .binary_content_with_limit(effective_limit)?
+            .unwrap_or_default())
+    }
+
+    /// Extracts exportable attachment bytes and charges them against `budget`.
+    ///
+    /// Returns the complete serialized MIME entity for attached multipart containers and decoded
+    /// binary bytes for leaf attachments.
+    pub fn attachment_bytes_with_budget(&self, budget: &mut DecodeBudget) -> Result<Vec<u8>, MailMimeError> {
+        let remaining = budget.remaining_bytes();
+        let bytes = self
+            .attachment_bytes_with_limit(remaining)
+            .map_err(|err| match err {
+                MailMimeError::DecodedSizeExceeded { .. }
+                    if remaining < self.config.limits.max_decoded_part_bytes =>
+                {
+                    MailMimeError::DecodedSizeExceeded {
+                        limit: budget.max_total_bytes(),
+                    }
+                }
+                other => other,
+            })?;
+        budget.charge(bytes.len())?;
+        Ok(bytes)
+    }
+
+    /// Ensures this part (and every nested multipart descendant) has a valid, non-duplicated,
+    /// collision-free RFC 2046 boundary committed onto its `Content-Type` header in place so
+    /// repeated serializations and signed canonical bytes are deterministic.
+    pub(crate) fn stabilize_multipart_boundaries(&mut self) -> Result<(), MailMimeError> {
+        for child in &mut self.children {
+            child.stabilize_multipart_boundaries()?;
+        }
+        if !self.is_multipart() {
+            return Ok(());
+        }
+        let preamble_bytes: Option<&[u8]> = if self.truncated {
+            None
+        } else if let Some(ref edited) = self.edited_content {
+            let max = self.config.limits.max_decoded_part_bytes;
+            if edited.len() > max {
+                return Err(MailMimeError::DecodedSizeExceeded { limit: max });
+            }
+            Some(edited.as_slice())
+        } else if let Some(ref raw) = self.raw_body {
+            Some(raw.as_slice())
+        } else {
+            None
+        };
+
+        let mut child_buffers = Vec::with_capacity(self.children.len());
+        for child in &self.children {
+            child_buffers.push(child.to_mime_bytes()?);
+        }
+
+        let ct_hdr = self.header(HeaderConsts::CONTENT_TYPE, 0);
+        let has_dup_boundary = ct_hdr
+            .as_ref()
+            .is_some_and(|h| h.has_duplicate_parameter("boundary"));
+        let existing_boundary = ct_hdr
+            .as_ref()
+            .and_then(|h| h.parameter_value("boundary").map(str::to_owned));
+        let boundary_valid_and_safe = !has_dup_boundary
+            && existing_boundary.as_deref().is_some_and(|b| {
+                is_valid_rfc2046_boundary(b) && !boundary_collides(b, preamble_bytes, &child_buffers)
+            });
+
+        if !boundary_valid_and_safe {
+            let fresh = generate_boundary_avoiding(preamble_bytes, &child_buffers)?;
+            let ct_val = build_content_type_with_boundary(ct_hdr.as_ref(), &self.content_type(), &fresh)?;
+            self.set_raw_header(HeaderConsts::CONTENT_TYPE, Some(&ct_val), 0)?;
+        }
+        Ok(())
+    }
+
     /// Serializes this part (headers, content, and children) into raw MIME bytes.
     ///
     /// Unmodified, non-truncated parsed parts return their exact original bytes, preserving
     /// signatures and formatting. Truncated parsed parts always serialize only the inspected
-    /// tree so uninspected trailing headers or parts are never silently forwarded; use
-    /// [`Self::original_bytes`] when archival raw bytes are explicitly needed.
+    /// tree so uninspected trailing headers, parts, or nested subtrees are never silently
+    /// forwarded; use [`Self::original_bytes`] when archival raw bytes are explicitly needed.
     ///
     /// PHP equivalent: `IMessagePart::getStream()` / `__toString()`.
     pub fn to_mime_bytes(&self) -> Result<Vec<u8>, MailMimeError> {
+        self.to_mime_bytes_with_limit(usize::MAX)
+    }
+
+    /// Serializes this part into raw MIME bytes while incrementally enforcing `max_bytes`.
+    ///
+    /// Fails immediately with [`MailMimeError::DecodedSizeExceeded`] before allocating past
+    /// `max_bytes`.
+    pub fn to_mime_bytes_with_limit(&self, max_bytes: usize) -> Result<Vec<u8>, MailMimeError> {
+        let mut out = BoundedVecWriter::new(max_bytes);
+        self.write_mime_bytes_bounded(&mut out)?;
+        Ok(out.into_inner())
+    }
+
+    fn write_mime_bytes_bounded(&self, out: &mut BoundedVecWriter) -> Result<(), MailMimeError> {
         if !self.modified
             && !self.is_truncated()
             && !self.any_descendant_modified()
             && let Some(ref orig) = self.original_raw
         {
-            return Ok(orig.as_slice().to_vec());
+            out.push_slice(orig.as_slice())?;
+            return Ok(());
         }
 
         if matches!(self.kind, PartKind::UuEncoded) {
-            let data = self.binary_content()?.unwrap_or_default();
+            let data = self
+                .binary_content_with_limit(out.remaining())?
+                .unwrap_or_default();
             let mode = self.uu_mode.unwrap_or(644);
             let filename = self.uu_filename.as_deref().unwrap_or("attachment.bin");
-            return Ok(encode_uuencode(&data, mode, filename).into_bytes());
+            let encoded = encode_uuencode(&data, mode, filename);
+            out.push_slice(encoded.as_bytes())?;
+            return Ok(());
         }
 
         if self.is_multipart() {
-            let preamble_bytes: Option<&[u8]> = if let Some(ref edited) = self.edited_content {
+            // Never emit uninspected `raw_body` when this multipart was truncated.
+            let preamble_bytes: Option<&[u8]> = if self.truncated {
+                None
+            } else if let Some(ref edited) = self.edited_content {
+                let max = self.config.limits.max_decoded_part_bytes;
+                if edited.len() > max {
+                    return Err(MailMimeError::DecodedSizeExceeded { limit: max });
+                }
                 Some(edited.as_slice())
             } else if let Some(ref raw) = self.raw_body {
                 Some(raw.as_slice())
@@ -1183,29 +1296,48 @@ impl Part {
                 None
             };
 
-            let mut child_buffers = Vec::with_capacity(self.children.len());
-            for child in &self.children {
-                child_buffers.push(child.to_mime_bytes()?);
+            let mut remaining_for_children = out.remaining();
+            if let Some(p) = preamble_bytes {
+                if p.len() > remaining_for_children {
+                    return Err(MailMimeError::DecodedSizeExceeded { limit: out.limit() });
+                }
+                remaining_for_children -= p.len();
             }
 
-            let existing_boundary = self.header_parameter(HeaderConsts::CONTENT_TYPE, "boundary");
-            let boundary_valid_and_safe = existing_boundary.as_deref().is_some_and(|b| {
-                is_valid_rfc2046_boundary(b) && !boundary_collides(b, preamble_bytes, &child_buffers)
-            });
+            let mut child_buffers = Vec::with_capacity(self.children.len());
+            for child in &self.children {
+                let child_bytes = child
+                    .to_mime_bytes_with_limit(remaining_for_children)
+                    .map_err(|err| match err {
+                        MailMimeError::DecodedSizeExceeded { .. } if out.limit() < usize::MAX => {
+                            MailMimeError::DecodedSizeExceeded { limit: out.limit() }
+                        }
+                        other => other,
+                    })?;
+                remaining_for_children = remaining_for_children.saturating_sub(child_bytes.len());
+                child_buffers.push(child_bytes);
+            }
+
+            let ct_hdr = self.header(HeaderConsts::CONTENT_TYPE, 0);
+            let has_dup_boundary = ct_hdr
+                .as_ref()
+                .is_some_and(|h| h.has_duplicate_parameter("boundary"));
+            let existing_boundary = ct_hdr
+                .as_ref()
+                .and_then(|h| h.parameter_value("boundary").map(str::to_owned));
+            let boundary_valid_and_safe = !has_dup_boundary
+                && existing_boundary.as_deref().is_some_and(|b| {
+                    is_valid_rfc2046_boundary(b) && !boundary_collides(b, preamble_bytes, &child_buffers)
+                });
 
             let (effective_boundary, rewritten_ct) = if boundary_valid_and_safe {
                 (existing_boundary.unwrap_or_default(), None)
             } else {
                 let fresh = generate_boundary_avoiding(preamble_bytes, &child_buffers)?;
-                let ct_val = build_content_type_with_boundary(
-                    self.header(HeaderConsts::CONTENT_TYPE, 0).as_ref(),
-                    &self.content_type(),
-                    &fresh,
-                )?;
+                let ct_val = build_content_type_with_boundary(ct_hdr.as_ref(), &self.content_type(), &fresh)?;
                 (fresh, Some(ct_val))
             };
 
-            let mut out = Vec::new();
             let mut emitted_ct = false;
             for (name, val) in &self.raw_headers {
                 if let Some(ref new_ct) = rewritten_ct
@@ -1214,33 +1346,33 @@ impl Part {
                 {
                     validate_header_name(name)?;
                     validate_header_value(name, new_ct)?;
-                    out.extend_from_slice(name.as_bytes());
-                    out.extend_from_slice(b": ");
-                    out.extend_from_slice(new_ct.as_bytes());
-                    out.extend_from_slice(b"\r\n");
+                    out.push_slice(name.as_bytes())?;
+                    out.push_slice(b": ")?;
+                    out.push_slice(new_ct.as_bytes())?;
+                    out.push_slice(b"\r\n")?;
                     emitted_ct = true;
                     continue;
                 }
                 validate_header_name(name)?;
                 validate_header_value(name, val)?;
-                out.extend_from_slice(name.as_bytes());
-                out.extend_from_slice(b": ");
-                out.extend_from_slice(val.as_bytes());
-                out.extend_from_slice(b"\r\n");
+                out.push_slice(name.as_bytes())?;
+                out.push_slice(b": ")?;
+                out.push_slice(val.as_bytes())?;
+                out.push_slice(b"\r\n")?;
             }
             if let Some(ref new_ct) = rewritten_ct
                 && !emitted_ct
             {
                 validate_header_value(HeaderConsts::CONTENT_TYPE, new_ct)?;
-                out.extend_from_slice(HeaderConsts::CONTENT_TYPE.as_bytes());
-                out.extend_from_slice(b": ");
-                out.extend_from_slice(new_ct.as_bytes());
-                out.extend_from_slice(b"\r\n");
+                out.push_slice(HeaderConsts::CONTENT_TYPE.as_bytes())?;
+                out.push_slice(b": ")?;
+                out.push_slice(new_ct.as_bytes())?;
+                out.push_slice(b"\r\n")?;
             }
-            out.extend_from_slice(b"\r\n");
+            out.push_slice(b"\r\n")?;
 
             let has_preamble = if let Some(preamble) = preamble_bytes {
-                out.extend_from_slice(preamble);
+                out.push_slice(preamble)?;
                 true
             } else {
                 false
@@ -1248,30 +1380,29 @@ impl Part {
 
             for (idx, child_bytes) in child_buffers.iter().enumerate() {
                 if idx > 0 || has_preamble {
-                    out.extend_from_slice(b"\r\n");
+                    out.push_slice(b"\r\n")?;
                 }
-                out.extend_from_slice(b"--");
-                out.extend_from_slice(effective_boundary.as_bytes());
-                out.extend_from_slice(b"\r\n");
-                out.extend_from_slice(child_bytes);
+                out.push_slice(b"--")?;
+                out.push_slice(effective_boundary.as_bytes())?;
+                out.push_slice(b"\r\n")?;
+                out.push_slice(child_bytes)?;
             }
-            out.extend_from_slice(b"\r\n--");
-            out.extend_from_slice(effective_boundary.as_bytes());
-            out.extend_from_slice(b"--\r\n");
+            out.push_slice(b"\r\n--")?;
+            out.push_slice(effective_boundary.as_bytes())?;
+            out.push_slice(b"--\r\n")?;
 
-            return Ok(out);
+            return Ok(());
         }
 
-        let mut out = Vec::new();
         for (name, val) in &self.raw_headers {
             validate_header_name(name)?;
             validate_header_value(name, val)?;
-            out.extend_from_slice(name.as_bytes());
-            out.extend_from_slice(b": ");
-            out.extend_from_slice(val.as_bytes());
-            out.extend_from_slice(b"\r\n");
+            out.push_slice(name.as_bytes())?;
+            out.push_slice(b": ")?;
+            out.push_slice(val.as_bytes())?;
+            out.push_slice(b"\r\n")?;
         }
-        out.extend_from_slice(b"\r\n");
+        out.push_slice(b"\r\n")?;
 
         if let Some(ref edited) = self.edited_content {
             let max = self.config.limits.max_decoded_part_bytes;
@@ -1287,20 +1418,20 @@ impl Part {
             };
             let cte = self.content_transfer_encoding();
             let wire = encode_transfer_encoding(&encoded_charset_bytes, cte.as_deref());
-            out.extend_from_slice(&wire);
+            out.push_slice(&wire)?;
         } else if let Some(ref raw) = self.raw_body {
-            out.extend_from_slice(raw.as_slice());
+            out.push_slice(raw.as_slice())?;
         }
 
         // Non-MIME message with UUEncoded children.
         for child in &self.children {
-            if !out.ends_with(b"\n") {
-                out.extend_from_slice(b"\r\n");
+            if !out.ends_with_lf() {
+                out.push_slice(b"\r\n")?;
             }
-            out.extend_from_slice(&child.to_mime_bytes()?);
+            child.write_mime_bytes_bounded(out)?;
         }
 
-        Ok(out)
+        Ok(())
     }
 
     fn any_descendant_modified(&self) -> bool {
@@ -1422,6 +1553,44 @@ impl PartFilter {
             part.content_disposition()
                 .is_some_and(|d| d.eq_ignore_ascii_case(&disposition))
         }
+    }
+}
+
+struct BoundedVecWriter {
+    buf: Vec<u8>,
+    limit: usize,
+}
+
+impl BoundedVecWriter {
+    fn new(limit: usize) -> Self {
+        Self {
+            buf: Vec::new(),
+            limit,
+        }
+    }
+
+    const fn limit(&self) -> usize {
+        self.limit
+    }
+
+    fn remaining(&self) -> usize {
+        self.limit.saturating_sub(self.buf.len())
+    }
+
+    fn ends_with_lf(&self) -> bool {
+        self.buf.ends_with(b"\n")
+    }
+
+    fn push_slice(&mut self, bytes: &[u8]) -> Result<(), MailMimeError> {
+        if bytes.len() > self.remaining() {
+            return Err(MailMimeError::DecodedSizeExceeded { limit: self.limit });
+        }
+        self.buf.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn into_inner(self) -> Vec<u8> {
+        self.buf
     }
 }
 

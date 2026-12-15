@@ -136,19 +136,20 @@ async fn parses_stored_file_and_stores_sanitised_attachments_to_disk() {
         let second_bytes = disk.get(&stored[1].path).await.expect("read stored 1");
         assert_eq!(second_bytes.as_ref(), b"x,y\n3,4\n");
 
-        // Single part helper with custom filename override + non-overwrite deduplication.
-        let one = service
-            .store_part(msg.text_part(0).expect("text"), &disk, "bodies", Some("body.txt"))
-            .await
-            .expect("store part");
-        assert_eq!(one.path, "bodies/body.txt");
-        let two = service
-            .store_part(msg.text_part(0).expect("text"), &disk, "bodies", Some("body.txt"))
-            .await
-            .expect("store second part without overwrite");
-        assert_eq!(two.path, "bodies/body-2.txt");
+        // Single part helper with custom filename override + concurrent race-free namespace.
+        let (one_res, two_res) = tokio::join!(
+            service.store_part(msg.text_part(0).expect("text"), &disk, "bodies", Some("body.txt")),
+            service.store_part(msg.text_part(0).expect("text"), &disk, "bodies", Some("body.txt")),
+        );
+        let one = one_res.expect("store part 1");
+        let two = two_res.expect("store part 2");
+        assert_eq!(one.filename, "body.txt");
+        assert_eq!(two.filename, "body.txt");
+        assert!(one.path.starts_with("bodies/") && one.path.ends_with("/body.txt"));
+        assert!(two.path.starts_with("bodies/") && two.path.ends_with("/body.txt"));
+        assert_ne!(one.path, two.path);
         assert_eq!(
-            disk.get("bodies/body.txt").await.expect("read body").as_ref(),
+            disk.get(&one.path).await.expect("read body").as_ref(),
             b"Hello from inbound email."
         );
     })
@@ -304,9 +305,10 @@ async fn uses_configured_disk_and_enforces_strict_limits_by_default() {
             .store_part_to_configured_disk(parsed.root(), "archive", Some("note.txt"))
             .await
             .expect("store on configured disk");
-        assert_eq!(saved.path, "archive/note.txt");
+        assert_eq!(saved.filename, "note.txt");
+        assert!(saved.path.starts_with("archive/") && saved.path.ends_with("/note.txt"));
         assert_eq!(
-            fake_local.get("archive/note.txt").await.expect("get").as_ref(),
+            fake_local.get(&saved.path).await.expect("get").as_ref(),
             b"Hello disk"
         );
     })

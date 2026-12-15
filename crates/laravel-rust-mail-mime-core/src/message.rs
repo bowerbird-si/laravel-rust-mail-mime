@@ -96,10 +96,12 @@ impl Message {
         DecodeBudget::from_limits(&self.root.config.limits)
     }
 
-    /// Decodes every attachment in this message under a single cumulative [`DecodeBudget`].
+    /// Extracts every attachment in this message under a single cumulative [`DecodeBudget`].
     ///
-    /// Each attachment draws from `budget` (respecting both the per-part cap and the remaining
-    /// cumulative allowance). Repeated calls draw again from the supplied `budget`.
+    /// Leaf attachments return decoded binary bytes; attached multipart containers return their
+    /// complete bounded MIME entity bytes (matching the Laravel storage adapter). Each attachment
+    /// draws from `budget` (respecting both the per-part cap and the remaining cumulative
+    /// allowance). Repeated calls draw again from the supplied `budget`.
     pub fn decode_all_attachments_bounded(
         &self,
         budget: &mut DecodeBudget,
@@ -107,7 +109,7 @@ impl Message {
         let attachments = self.all_attachment_parts();
         let mut out = Vec::with_capacity(attachments.len());
         for part in attachments {
-            let bytes = part.binary_content_with_budget(budget)?.unwrap_or_default();
+            let bytes = part.attachment_bytes_with_budget(budget)?;
             out.push((part, bytes));
         }
         Ok(out)
@@ -522,34 +524,54 @@ impl Message {
         validate_mime_token(protocol, "protocol")?;
 
         if self.root.content_type() == "multipart/signed" && self.root.child_count() >= 2 {
-            let boundary = self
+            // Stage changes before mutating `self.root` so any validation error leaves the live
+            // message intact.
+            let mut staged_body = self.root.children[0].clone();
+            normalize_signed_part_encoding(&mut staged_body)?;
+            staged_body.stabilize_multipart_boundaries()?;
+            let body_bytes = staged_body.to_mime_bytes()?;
+            let existing_boundary = self
                 .root
                 .header_parameter(HeaderConsts::CONTENT_TYPE, "boundary")
-                .unwrap_or_else(|| "----=_Part_signed".to_owned());
+                .filter(|b| {
+                    crate::part::is_valid_rfc2046_boundary(b)
+                        && !body_bytes
+                            .windows(b.len() + 2)
+                            .any(|w| w.starts_with(b"--") && &w[2..] == b.as_bytes())
+                });
+            let boundary = match existing_boundary {
+                Some(b) => b,
+                None => generate_boundary(&body_bytes)?,
+            };
             let ct = format!(
                 "multipart/signed; protocol={}; micalg={}; boundary={}",
                 quote_mime_param(protocol)?,
                 micalg,
                 quote_mime_param(&boundary)?
             );
+            let mut staged_sig = self.root.children[1].clone();
+            staged_sig.set_raw_header(HeaderConsts::CONTENT_TYPE, Some(protocol), 0)?;
+
             self.root
                 .set_raw_header(HeaderConsts::CONTENT_TYPE, Some(&ct), 0)?;
-            if let Some(sig) = self.root.child_mut(1) {
-                sig.set_raw_header(HeaderConsts::CONTENT_TYPE, Some(protocol), 0)?;
-            }
+            self.root.children[0] = staged_body;
+            self.root.children[1] = staged_sig;
             self.root.refresh_tree_flags();
             return Ok(self);
         }
 
+        // Stage the signed body part and signature part BEFORE mutating `self.root` so any
+        // fallible step (size limit, boundary generation, header validation) leaves the original
+        // message completely untouched.
         let mut body_part = Part::new_mime_with_config(self.root.config.clone());
         let mut content_headers = Vec::new();
         let mut envelope_headers = Vec::new();
-        for (k, v) in self.root.raw_headers.drain(..) {
+        for (k, v) in &self.root.raw_headers {
             let lower = k.to_ascii_lowercase();
             if lower.starts_with("content-") {
-                content_headers.push((k, v));
+                content_headers.push((k.clone(), v.clone()));
             } else {
-                envelope_headers.push((k, v));
+                envelope_headers.push((k.clone(), v.clone()));
             }
         }
         if content_headers.is_empty() {
@@ -559,11 +581,13 @@ impl Message {
             ));
         }
         body_part.raw_headers = content_headers;
-        body_part.raw_body = self.root.raw_body.take();
-        body_part.edited_content = self.root.edited_content.take();
-        body_part.edited_content_charset = self.root.edited_content_charset.take();
-        body_part.children = std::mem::take(&mut self.root.children);
+        body_part.raw_body = self.root.raw_body.clone();
+        body_part.edited_content = self.root.edited_content.clone();
+        body_part.edited_content_charset = self.root.edited_content_charset.clone();
+        body_part.children = self.root.children.clone();
+        body_part.truncated = self.root.truncated;
         normalize_signed_part_encoding(&mut body_part)?;
+        body_part.stabilize_multipart_boundaries()?;
         body_part.mark_modified();
 
         let body_bytes = body_part.to_mime_bytes()?;
@@ -575,15 +599,20 @@ impl Message {
         // placeholder to `"Empty"` until `set_signature()` supplies the real signature.
         sig_part.set_content(b"Empty".to_vec(), DEFAULT_CHARSET);
 
-        self.root.raw_headers = envelope_headers;
-        self.root.kind = PartKind::Mime;
-        ensure_mime_version(&mut self.root);
         let ct = format!(
             "multipart/signed; protocol={}; micalg={}; boundary={}",
             quote_mime_param(protocol)?,
             micalg,
             quote_mime_param(&boundary)?
         );
+
+        // All fallible work succeeded; now commit atomically to `self.root`.
+        self.root.raw_headers = envelope_headers;
+        self.root.raw_body = None;
+        self.root.edited_content = None;
+        self.root.edited_content_charset = None;
+        self.root.kind = PartKind::Mime;
+        ensure_mime_version(&mut self.root);
         self.root
             .set_raw_header(HeaderConsts::CONTENT_TYPE, Some(&ct), 0)?;
         self.root.children = vec![body_part, sig_part];
@@ -1009,7 +1038,8 @@ fn normalize_crlf(input: &[u8]) -> Vec<u8> {
 
 /// Converts any `8bit` transfer encoding inside a signed entity to a 7-bit-safe encoding
 /// (`quoted-printable` for text parts, `base64` for binary parts), decoding with the existing
-/// transfer encoding BEFORE switching the header so bytes are never corrupted.
+/// transfer encoding BEFORE switching the header and preserving any edited source charset so
+/// non-ASCII text is converted accurately.
 ///
 /// Matches PHP `PrivacyHelper::setAsMultipartSigned()` and RFC 3156 / RFC 8551 recommendations.
 fn normalize_signed_part_encoding(part: &mut Part) -> Result<(), MailMimeError> {
@@ -1020,14 +1050,14 @@ fn normalize_signed_part_encoding(part: &mut Part) -> Result<(), MailMimeError> 
             .is_some_and(|cte| cte.eq_ignore_ascii_case("8bit"))
         && let Some(decoded) = part.binary_content()?
     {
-        let existing_charset = part.charset();
+        let source_charset = part.effective_source_charset();
         let target_cte = if part.is_text_part() {
             "quoted-printable"
         } else {
             "base64"
         };
         part.set_raw_header(HeaderConsts::CONTENT_TRANSFER_ENCODING, Some(target_cte), 0)?;
-        if let Some(cs) = existing_charset {
+        if let Some(cs) = source_charset {
             part.set_content(decoded, cs);
         } else {
             part.set_binary_content(decoded);

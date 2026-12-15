@@ -309,6 +309,7 @@ pub struct Header {
     comments: Vec<String>,
     data: HeaderData,
     errors: ErrorBag,
+    rejected: bool,
 }
 
 impl Header {
@@ -341,23 +342,20 @@ impl Header {
 
         let raw_len = name.len().saturating_add(raw_value.len());
         if raw_len > max_bytes {
+            let short_name = truncate_diagnostic_label(&name, 64);
             errors.push(Diagnostic::new(
-                format!("Header {name:?} exceeded maximum byte size ({raw_len} > {max_bytes})"),
+                format!("Header {short_name:?} exceeded maximum byte size ({raw_len} > {max_bytes})"),
                 DiagnosticLevel::Error,
-                name.clone(),
+                short_name.clone(),
             ));
-            let fallback = if raw_value.is_empty() {
-                None
-            } else {
-                Some(raw_value.clone())
-            };
             return Self {
-                name,
-                raw_value,
+                name: short_name,
+                raw_value: String::new(),
                 kind,
                 comments: Vec::new(),
-                data: HeaderData::Generic(fallback),
+                data: HeaderData::Generic(None),
                 errors,
+                rejected: true,
             };
         }
 
@@ -365,23 +363,22 @@ impl Header {
         // (dense `;`, `,`, `=`, `(` lists without whitespace) cannot trigger excessive allocations.
         let lexical_tokens = count_lexical_tokens(&raw_value);
         if lexical_tokens > max_tokens {
+            let short_name = truncate_diagnostic_label(&name, 64);
             errors.push(Diagnostic::new(
-                format!("Header {name:?} exceeded maximum token count ({lexical_tokens} > {max_tokens})"),
+                format!(
+                    "Header {short_name:?} exceeded maximum token count ({lexical_tokens} > {max_tokens})"
+                ),
                 DiagnosticLevel::Error,
-                name.clone(),
+                short_name.clone(),
             ));
-            let fallback = if raw_value.is_empty() {
-                None
-            } else {
-                Some(raw_value.clone())
-            };
             return Self {
-                name,
-                raw_value,
+                name: short_name,
+                raw_value: String::new(),
                 kind,
                 comments: Vec::new(),
-                data: HeaderData::Generic(fallback),
+                data: HeaderData::Generic(None),
                 errors,
+                rejected: true,
             };
         }
 
@@ -454,7 +451,15 @@ impl Header {
             comments,
             data,
             errors,
+            rejected: false,
         }
+    }
+
+    /// Returns true if this header was rejected during standalone parsing for exceeding byte or
+    /// lexical-token budgets.
+    #[must_use]
+    pub const fn is_rejected(&self) -> bool {
+        self.rejected
     }
 
     /// Returns the original header name.
@@ -588,8 +593,14 @@ impl Header {
     }
 
     /// Validates the header name and raw value against RFC 5322 injection rules (rejecting NUL
-    /// bytes and unescaped bare CR/LF) and returns `<Name>: <RawValue>`.
+    /// bytes, unescaped bare CR/LF, and headers rejected by resource budgets) and returns
+    /// `<Name>: <RawValue>`.
     pub fn to_header_line_checked(&self) -> Result<String, MailMimeError> {
+        if self.rejected {
+            return Err(MailMimeError::LimitExceeded {
+                detail: format!("header {:?} exceeded parser resource limits", self.name),
+            });
+        }
         validate_header_name(&self.name)?;
         validate_header_value(&self.name, &self.raw_value)?;
         Ok(format!("{}: {}", self.name, self.raw_value))
@@ -682,6 +693,15 @@ impl Header {
         }
     }
 
+    /// Returns true if a parameter named `name` appeared more than once on this header.
+    #[must_use]
+    pub fn has_duplicate_parameter(&self, name: &str) -> bool {
+        match &self.data {
+            HeaderData::Parameter(p) => p.has_duplicate_parameter(name),
+            _ => false,
+        }
+    }
+
     /// Returns the value of parameter `name` (or `Received` clause), or `None`.
     ///
     /// PHP equivalent: `ParameterHeader::getValueFor()`.
@@ -722,6 +742,17 @@ impl fmt::Display for Header {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.name, self.raw_value)
     }
+}
+
+fn truncate_diagnostic_label(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_owned();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_owned()
 }
 
 fn unfold_header_value(s: &str) -> String {

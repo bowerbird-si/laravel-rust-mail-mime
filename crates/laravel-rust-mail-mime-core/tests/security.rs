@@ -277,10 +277,16 @@ fn header_token_size_continuation_and_comment_depth_budgets() {
     );
     assert!(hdr.has_errors(DiagnosticLevel::Error));
 
-    // Standalone Header::parse_as enforces max_header_size_bytes.
+    // Standalone Header::parse_as enforces max_header_size_bytes and keeps rejected values out of
+    // parsed-value and checked wire APIs.
     let byte_capped = ParserLimits::new().with_max_header_size_bytes(32);
-    let big_hdr = Header::parse("X-Huge", "a".repeat(128), &byte_capped);
+    let big_hdr = Header::parse("X-".to_owned() + &"H".repeat(200), "a".repeat(128), &byte_capped);
     assert!(big_hdr.has_errors(DiagnosticLevel::Error));
+    assert!(big_hdr.is_rejected());
+    assert_eq!(big_hdr.value(), None);
+    assert!(big_hdr.decoded_value().is_empty());
+    assert!(big_hdr.to_header_line_checked().is_err());
+    assert!(big_hdr.name().len() <= 64);
 
     // Folded continuation lines count against header token budget and do not expose unbudgeted
     // trailing headers.
@@ -317,10 +323,15 @@ fn parameter_and_encoded_word_parsers_scale_linearly() {
     );
     assert_eq!(hdr.parameters().len(), 1500);
 
-    // Many unmatched `=?UTF-8?Q?` prefixes without closing `?=` should not go quadratic.
+    // Many unmatched `=?UTF-8?Q?` prefixes without closing `?=` — both spaced AND dense unspaced —
+    // must remain strictly linear.
     let hostile_ew = "=?UTF-8?Q?abc ".repeat(2000);
     let subj = Header::parse("Subject", hostile_ew, &ParserLimits::default());
     assert!(subj.value().is_some());
+
+    let unspaced_ew = "=?UTF-8?Q?abc".repeat(5000);
+    let subj_unspaced = Header::parse("Subject", unspaced_ew, &ParserLimits::default());
+    assert!(subj_unspaced.value().is_some());
 }
 
 #[test]
@@ -514,9 +525,199 @@ fn wire_output_validation_and_dotfile_filename_sanitisation() {
     assert_eq!(encoded_uu.lines().next(), Some("begin 644 x   y"));
 
     assert_eq!(sanitize_filename(".htaccess").as_deref(), Some("htaccess"));
+    assert_eq!(sanitize_filename(" . .htaccess").as_deref(), Some("htaccess"));
+    assert_eq!(sanitize_filename(".. . .env").as_deref(), Some("env"));
     assert_eq!(sanitize_filename("..."), None);
     assert_eq!(sanitize_filename("C:secret.txt").as_deref(), Some("secret.txt"));
     assert_eq!(sanitize_filename("C:"), None);
+}
+
+#[test]
+fn depth_truncation_omits_uninspected_grandchild_from_wire_output() {
+    let raw = "From: alice@example.com\r\n\
+               MIME-Version: 1.0\r\n\
+               Content-Type: multipart/mixed; boundary=\"outer\"\r\n\r\n\
+               --outer\r\n\
+               Content-Type: multipart/mixed; boundary=\"inner\"\r\n\r\n\
+               --inner\r\n\
+               Content-Type: text/plain\r\n\r\n\
+               OMITTED-GRANDCHILD-SECRET\r\n\
+               --inner--\r\n\
+               --outer--\r\n";
+
+    let parser = MailMimeParser::with_config(
+        ParserConfig::new().with_limits(ParserLimits::new().with_max_part_depth(1)),
+    );
+    let msg = parser.parse_str(raw).expect("lenient depth parse");
+    assert!(msg.is_truncated());
+    let serialized = msg.to_mime_string().expect("serialize depth-truncated");
+    assert!(
+        !serialized.contains("OMITTED-GRANDCHILD-SECRET"),
+        "depth-truncated wire output must not leak uninspected grandchild"
+    );
+    assert_eq!(msg.original_bytes(), Some(raw.as_bytes()));
+}
+
+#[test]
+fn ambiguous_duplicate_boundaries_are_rejected_and_deduplicated_on_rebuild() {
+    let raw = "From: alice@example.com\r\n\
+               MIME-Version: 1.0\r\n\
+               Content-Type: multipart/mixed; boundary=\"b1\"; boundary=\"b2\"\r\n\r\n\
+               --b2\r\n\
+               Content-Type: text/plain\r\n\r\n\
+               hello\r\n\
+               --b2--\r\n";
+
+    // Strict mode rejects ambiguous duplicate boundaries.
+    let strict = MailMimeParser::with_config(ParserConfig::strict());
+    assert!(matches!(
+        strict.parse_str(raw),
+        Err(MailMimeError::InvalidMimeValue { .. })
+    ));
+
+    // Lenient mode flags a warning, and rebuilding emits exactly one boundary parameter.
+    let mut msg = MailMimeParser::new()
+        .parse_str(raw)
+        .expect("lenient dup boundary");
+    assert!(msg.has_any_errors(false, DiagnosticLevel::Warning));
+    msg.set_raw_header("Subject", Some("Rebuilt"), 0).expect("edit");
+    let rebuilt = msg.to_mime_bytes().expect("rebuild");
+    let reparsed = MailMimeParser::with_config(ParserConfig::strict())
+        .parse_bytes(&rebuilt)
+        .expect("rebuilt message must be unambiguous under strict parser");
+    let ct = reparsed.header(HeaderConsts::CONTENT_TYPE, 0).expect("ct");
+    assert!(!ct.has_duplicate_parameter("boundary"));
+}
+
+#[test]
+fn signing_is_deterministic_non_destructive_and_preserves_edited_charset() {
+    // 1. Inner multipart whose boundary collides with payload -> boundary repaired cleanly before
+    //    signing so canonical bytes BEFORE serialize match canonical bytes AFTER serialize+reparse.
+    let raw_mp = "From: alice@example.com\r\n\
+                  MIME-Version: 1.0\r\n\
+                  Content-Type: multipart/mixed; boundary=\"inner\"\r\n\r\n\
+                  --inner\r\n\
+                  Content-Type: text/plain; charset=UTF-8\r\n\r\n\
+                  Body one\r\n\
+                  --inner--\r\n";
+    let mut msg_mp = MailMimeParser::new().parse_str(raw_mp).expect("parse mp");
+    msg_mp
+        .add_attachment_part(
+            b"contains --inner marker".to_vec(),
+            "text/plain",
+            Some("a.txt"),
+            "attachment",
+            "7bit",
+        )
+        .expect("attach");
+    msg_mp
+        .set_as_multipart_signed("pgp-sha256", "application/pgp-signature")
+        .expect("sign mp");
+    let canonical_before = msg_mp
+        .signed_message_canonical_bytes()
+        .expect("before")
+        .expect("some");
+    let wire = msg_mp.to_mime_bytes().expect("wire");
+    let reparsed = MailMimeParser::new().parse_bytes(&wire).expect("reparse");
+    let canonical_after = reparsed
+        .signed_message_canonical_bytes()
+        .expect("after")
+        .expect("some");
+    assert_eq!(canonical_before, canonical_after);
+
+    // 2. Non-destructive error: hitting decoded-size cap during signing must leave the original
+    //    headers and body intact.
+    let raw_big = "From: alice@example.com\r\n\
+                   Subject: Keep Me\r\n\
+                   MIME-Version: 1.0\r\n\
+                   Content-Type: text/plain; charset=UTF-8\r\n\
+                   Content-Transfer-Encoding: 8bit\r\n\r\n\
+                   0123456789abcdef";
+    let mut msg_big = MailMimeParser::with_config(
+        ParserConfig::new().with_limits(ParserLimits::new().with_max_decoded_part_bytes(8)),
+    )
+    .parse_str(raw_big)
+    .expect("parse big");
+    assert!(matches!(
+        msg_big.set_as_multipart_signed("pgp-sha256", "application/pgp-signature"),
+        Err(MailMimeError::DecodedSizeExceeded { limit: 8 })
+    ));
+    assert_eq!(msg_big.subject().as_deref(), Some("Keep Me"));
+    assert_eq!(msg_big.content_type(), "text/plain");
+    assert!(msg_big.root().has_content());
+
+    // 3. Edited UTF-8 `é` on a part declared as windows-1252 + 8bit must convert cleanly (no `Ã©`).
+    let raw_1252 = "From: alice@example.com\r\n\
+                    MIME-Version: 1.0\r\n\
+                    Content-Type: text/plain; charset=windows-1252\r\n\
+                    Content-Transfer-Encoding: 8bit\r\n\r\n\
+                    old";
+    let mut msg_1252 = MailMimeParser::new().parse_str(raw_1252).expect("parse 1252");
+    msg_1252
+        .root_mut()
+        .set_content("Café".as_bytes().to_vec(), "UTF-8");
+    msg_1252
+        .set_as_multipart_signed("pgp-sha256", "application/pgp-signature")
+        .expect("sign 1252");
+    let wire_1252 = msg_1252.to_mime_bytes().expect("wire 1252");
+    let reparsed_1252 = MailMimeParser::new()
+        .parse_bytes(&wire_1252)
+        .expect("reparse 1252");
+    assert_eq!(
+        reparsed_1252
+            .text_content(0)
+            .expect("text 1252")
+            .as_deref()
+            .map(str::trim),
+        Some("Café")
+    );
+}
+
+#[test]
+fn core_bulk_attachment_export_covers_attached_multipart_and_bounds_serialization() {
+    let raw = "From: alice@example.com\r\n\
+               MIME-Version: 1.0\r\n\
+               Content-Type: multipart/mixed; boundary=\"outer\"\r\n\r\n\
+               --outer\r\n\
+               Content-Type: multipart/mixed; boundary=\"inner\"\r\n\
+               Content-Disposition: attachment; filename=\"bundle.eml\"\r\n\r\n\
+               --inner\r\n\
+               Content-Type: text/plain\r\n\r\n\
+               Inner bundle body\r\n\
+               --inner--\r\n\
+               --outer--\r\n";
+
+    let msg = MailMimeParser::new().parse_str(raw).expect("parse bundle");
+    let mut budget = msg.decode_budget();
+    let exported = msg
+        .decode_all_attachments_bounded(&mut budget)
+        .expect("bulk export");
+    assert_eq!(exported.len(), 1);
+    let (part, bytes) = &exported[0];
+    assert!(
+        bytes
+            .windows(b"Inner bundle body".len())
+            .any(|w| w == b"Inner bundle body")
+    );
+
+    // Bounded serialization fails immediately when cap is too small.
+    assert!(matches!(
+        part.to_mime_bytes_with_limit(16),
+        Err(MailMimeError::DecodedSizeExceeded { limit: 16 })
+    ));
+
+    // Edited multipart preamble enforces max_decoded_part_bytes.
+    let mut tight_mp = Part::new_mime_with_config(
+        ParserConfig::new().with_limits(ParserLimits::new().with_max_decoded_part_bytes(8)),
+    );
+    tight_mp
+        .set_raw_header("Content-Type", Some("multipart/mixed; boundary=\"b\""), 0)
+        .expect("ct");
+    tight_mp.set_binary_content(vec![b'P'; 32]);
+    assert!(matches!(
+        tight_mp.to_mime_bytes(),
+        Err(MailMimeError::DecodedSizeExceeded { limit: 8 })
+    ));
 }
 
 #[test]

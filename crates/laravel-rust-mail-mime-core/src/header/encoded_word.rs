@@ -9,6 +9,13 @@ use crate::encoding::{decode_base64_bounded, decode_hex};
 /// Maximum decoded bytes produced by a single RFC 2047 header value.
 const MAX_DECODED_HEADER_BYTES: usize = 1_048_576;
 
+/// Maximum lookahead window (in bytes) scanned for a single RFC 2047 encoded word.
+///
+/// RFC 2047 §2 specifies a 75-character maximum per encoded word; capping lookahead at 256 bytes
+/// accepts slightly overlong real-world words while guaranteeing strictly O(n) total work even on
+/// dense unspaced sequences of malformed `=?` prefixes.
+const MAX_ENCODED_WORD_SCAN_BYTES: usize = 256;
+
 /// Decodes RFC 2047 encoded words in `input`, folding ASCII whitespace that appears strictly
 /// between two valid adjacent encoded words.
 #[must_use]
@@ -74,11 +81,17 @@ fn try_decode_one(input: &str, start: usize) -> Option<(String, usize)> {
     let after_prefix = rest.strip_prefix("=?")?;
     let bytes = after_prefix.as_bytes();
 
-    // Limit scan to the current non-whitespace token (strictly linear overall).
-    let token_end = bytes
+    // Limit scan to at most `MAX_ENCODED_WORD_SCAN_BYTES` within the current non-whitespace token
+    // so repeated malformed `=?` prefixes in one long token remain strictly O(n).
+    let mut max_end = bytes.len().min(MAX_ENCODED_WORD_SCAN_BYTES);
+    while max_end > 0 && !after_prefix.is_char_boundary(max_end) {
+        max_end -= 1;
+    }
+    let window = &bytes[..max_end];
+    let token_end = window
         .iter()
         .position(u8::is_ascii_whitespace)
-        .unwrap_or(bytes.len());
+        .unwrap_or(window.len());
     let token = &after_prefix[..token_end];
 
     let q1 = token.find('?')?;
