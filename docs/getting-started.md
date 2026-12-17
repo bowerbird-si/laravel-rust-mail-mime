@@ -5,7 +5,7 @@ Install `laravel-rust-mail-mime`, parse a multipart MIME message, and wire `Mail
 ## Prerequisites
 
 - Rust 1.99 or newer (edition 2024).
-- `laravel-rust` 0.3 when using the Laravel adapter (`laravel-rust-mail-mime-core` has no framework dependency).
+- `laravel-rust` 0.4 when using the Laravel adapter (`laravel-rust-mail-mime-core` has no framework dependency).
 
 ## Install
 

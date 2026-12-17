@@ -18,7 +18,7 @@ authors.workspace = true
 getrandom.workspace = true
 http-body-util.workspace = true
 laravel-rust.workspace = true
-laravel-rust-mail-mime-core = { version = "0.1.0", path = "../laravel-rust-mail-mime-core" }
+laravel-rust-mail-mime-core = { version = "0.2.0", path = "../laravel-rust-mail-mime-core" }
 thiserror.workspace = true
 tracing.workspace = true
 

@@ -15,7 +15,7 @@ that PHP itself generates.
 
 ```toml
 [dependencies]
-laravel-rust-mail-mime = "0.1"
+laravel-rust-mail-mime = "0.2"
 ```
 
 ```rust
@@ -103,7 +103,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-mail-mime/blob/main
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-mail-mime` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
+| `laravel-rust-mail-mime` | `laravel-rust` 0.4 | 0.4.0 | 0.4.0 | 1.99 |
 | `laravel-rust-mail-mime-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
